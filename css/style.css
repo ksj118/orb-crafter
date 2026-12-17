@@ -628,7 +628,7 @@ body[data-screen="title"] .screen, body[data-screen="stance"] .screen { padding-
 
 /* ── 태세 초상 ── */
 .sc-art img.sc-portrait { position: relative; z-index: 1; width: 92px; height: 92px; border-radius: 50%;
-  object-fit: cover; object-position: 50% 16%;
+  object-fit: cover; object-position: 50% 16%; filter: brightness(1.14) contrast(1.05) saturate(1.06);
   box-shadow: 0 0 0 1px var(--sc), 0 0 30px -6px var(--sc), inset 0 0 20px rgba(0, 0, 0, .6); }
 .sc-art .ic { display: none; }
 .sc-art.imgfail .ic { display: block; }
@@ -805,7 +805,7 @@ body[data-screen="title"] .screen, body[data-screen="stance"] .screen { padding-
 .hud-portrait { position: relative; width: 46px; height: 46px; border-radius: 50%; flex: 0 0 auto; background: #0b0812;
   border: 2px solid var(--gold-2);
   box-shadow: 0 0 0 2px #0b0812, 0 0 0 3px rgba(239, 208, 132, .35), 0 0 16px rgba(239, 208, 132, .35), inset 0 0 12px #000; }
-.hud-portrait img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.hud-portrait img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; filter: brightness(1.12) contrast(1.04); }
 .hud-act-badge { position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); font-size: 8.5px; font-weight: 800;
   letter-spacing: .08em; padding: 0 5px; border-radius: 6px; color: #1a1006; border: 1px solid #ffe9b0;
   background: linear-gradient(180deg, #f3d896, #a57b2b); white-space: nowrap; }
