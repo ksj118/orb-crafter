@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>오브 크래프터 — 시뮬레이션</title></head>
+<body>
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/bot.js"></script>
+<script>
+/* 헤드리스 밸런스 시뮬레이션 하네스 */
+window.runBatch = function (cfg) {
+  const stance = cfg.stance, n = cfg.n, smart = cfg.smart !== false, endless = !!cfg.endless;
+  const out = {
+    stance: stance, smart: smart, runs: n, wins: 0,
+    act1: 0, act2: 0, act3: 0, boss1Try: 0, boss2Try: 0, boss3Try: 0,
+    deckSizeSum: 0, turnsSum: 0, killsSum: 0, hpLeftSum: 0,
+    corrupts: 0, jackpots: 0, craftedSim: 0,
+    depths: {}, depthSum: 0, depthMax: 0,
+    card: {}, corruptCards: 0, death: {}
+  };
+  for (let i = 0; i < n; i++) {
+    const seed = 1000003 + i * 7919 + (cfg.seedOffset || 0);
+    const r = Bot.runOne(seed, stance, { smart: smart, endless: endless });
+    if (r.win) out.wins++;
+    if (!r.win) { const k = (r.deathTier || '?') + '_act' + (r.deathAct || 0); out.death[k] = (out.death[k] || 0) + 1; }
+    out.act1++; if (r.act >= 2) out.act2++; if (r.act >= 3) out.act3++;
+    if (r.act >= 1) out.boss1Try++;
+    if (r.act >= 2) out.boss2Try++;
+    if (r.act >= 3) out.boss3Try++;
+    out.deckSizeSum += r.deck.length;
+    out.turnsSum += r.stats.cardsPlayed;
+    out.killsSum += r.kills;
+    out.hpLeftSum += r.hp;
+    out.corrupts += r.corrupts;
+    out.jackpots += r.jackpots;
+    out.craftedSim += r.crafted.length;
+    if (endless) {
+      out.depthSum += r.depth;
+      out.depthMax = Math.max(out.depthMax, r.depth);
+      out.depths[r.depth] = (out.depths[r.depth] || 0) + 1;
+    }
+    const seen = {};
+    r.deck.forEach((c) => {
+      if (seen[c.id]) return; seen[c.id] = 1;
+      const rec = out.card[c.id] || (out.card[c.id] = { runs: 0, wins: 0 });
+      rec.runs++; if (r.win) rec.wins++;
+      if ((c.m.cor || []).length) out.corruptCards++;
+    });
+  }
+  out.winRate = out.wins / n;
+  out.avgAct = (out.act1 + out.act2 + out.act3) / n;
+  out.avgDeck = out.deckSizeSum / n;
+  out.avgTurnCards = out.turnsSum / n;
+  out.avgDepth = out.depthSum / n;
+  return out;
+};
+
+window.runSingle = function (seed, stance, smart) {
+  return Bot.runOne(seed, stance, { smart: smart });
+};
+</script>
+</body>
+</html>
