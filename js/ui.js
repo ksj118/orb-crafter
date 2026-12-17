@@ -2223,9 +2223,9 @@
       snd('runeNote' + Math.min(6, step + 1));
       if (step > 0) drawLink(step - 1, step);
       step++;
+      if (stepTxt) stepTxt.textContent = '연결 ' + step + ' / ' + n;
       if (step >= n) { finale(); return; }
       dots[step].classList.add('next');
-      if (stepTxt) stepTxt.textContent = '연결 ' + step + ' / ' + n;
     }
     function finale() {
       done = true; down = false;
