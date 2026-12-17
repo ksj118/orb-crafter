@@ -873,8 +873,29 @@
       res.power = cardPower(card);
       res.text = cardSignature(card);
       res.cardName = d.name;
+      /* v4.0 — 카드 상세에 보여줄 개조 이력 (오브별로 무엇이 어떻게 바뀌었는지) */
+      const ORB_LABEL = { evolution: '진화', amplify: '증폭', transmute: '변질', split: '분열', corrupt: '타락' };
+      let label = '';
+      if (orb.type === 'evolution') label = (pickLabel(res.effect) + '');
+      else if (orb.type === 'amplify') label = res.name || '';
+      else if (orb.type === 'transmute') label = res.name || '';
+      else if (orb.type === 'corrupt') {
+        const bn = (res.boons || []).map((b) => (DB.boons.find((x) => x.id === b) || {}).name).filter(Boolean);
+        const cn = (res.curses || []).map((c) => (DB.curses.find((x) => x.id === c) || {}).name).filter(Boolean);
+        label = '대박 ' + bn.join(' · ') + (cn.length ? ' / 부작용 ' + cn.join(' · ') : ' / 부작용 없음');
+      } else if (orb.type === 'split') label = '개조 카드 복제';
+      const hist = (card.m.hist = card.m.hist || []);
+      hist.push({ orb: ORB_LABEL[orb.type] || '오브', label: label, turn: run.stats.turns || 0, power: res.power });
+      if (hist.length > 12) hist.splice(0, hist.length - 12);
     }
     return res;
+  }
+
+  function pickLabel(effect) {
+    if (effect === 'dmg') return '피해 +3';
+    if (effect === 'blk') return '방어 +3';
+    if (effect === 'cost') return '코스트 -1';
+    return effect || '';
   }
 
   function markUsed(m, t) { m.used = m.used || []; if (m.used.indexOf(t) < 0) m.used.push(t); }

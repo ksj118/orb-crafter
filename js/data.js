@@ -18,7 +18,7 @@
     star: {
       id: 'star', name: '성좌 태세', job: '술사', sig: 'star',
       color: '#8b7bff', glow: '#b3a8ff',
-      hp: 76, energy: 3,
+      hp: 80, energy: 3,
       tagline: '별의 공명으로 주문을 두 번 발동한다',
       desc: '매 턴 시작 시 공명 +1 (최대 3). 공명 1을 소모해 낸 카드는 효과가 1회 더 발동된다.',
       passive: '성운',
@@ -28,7 +28,7 @@
     iron: {
       id: 'iron', name: '기갑 태세', job: '저격수', sig: 'crosshair',
       color: '#ffb638', glow: '#ffd479',
-      hp: 78, energy: 3,
+      hp: 80, energy: 3,
       tagline: '표식을 새기고 심장을 꿰뚫는다',
       desc: '표식 부여 시 +1. 표식 1당 받는 공격 피해 +20%, 치명타 확률 +28% (치명타 피해 2배).',
       passive: '조준',
@@ -51,7 +51,7 @@
 
     /* ── 중립 ── */
     heavy: { name: '강타', cost: 2, type: 'attack', rarity: 'common', stance: 'any', sig: 'sword', ops: [{ op: 'dmg', v: 16 }] },
-    flurry: { name: '연격', cost: 1, type: 'attack', rarity: 'common', stance: 'any', sig: 'sword', ops: [{ op: 'dmg', v: 4, hits: 2 }] },
+    flurry: { name: '연격', cost: 1, type: 'attack', rarity: 'common', stance: 'any', sig: 'sword', ops: [{ op: 'dmg', v: 5, hits: 2 }] },
     bulwark: { name: '철벽', cost: 2, type: 'skill', rarity: 'common', stance: 'any', sig: 'shield', ops: [{ op: 'blk', v: 15 }] },
     focus: { name: '집중', cost: 1, type: 'skill', rarity: 'common', stance: 'any', sig: 'star', ops: [{ op: 'draw', v: 3 }] },
     drain: { name: '흡혈', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'any', sig: 'sword', ops: [{ op: 'dmg', v: 8 }, { op: 'heal', v: 4 }] },
@@ -66,8 +66,8 @@
     bleedSlash: { name: '출혈 참격', cost: 2, type: 'attack', rarity: 'basic', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 12 }, { op: 'st', who: 'foe', key: 'bleed', v: 3 }] },
     bloodThirst: { name: '피의 갈증', cost: 1, type: 'attack', rarity: 'common', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 5 }, { op: 'st', who: 'foe', key: 'bleed', v: 2 }, { op: 'heal', v: 3 }] },
     bloodBurst: { name: '혈폭발', cost: 3, type: 'attack', rarity: 'rare', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 30 }, { op: 'hpx', v: 4 }] },
-    bloodGuard: { name: '혈계', cost: 1, type: 'skill', rarity: 'common', stance: 'blood', sig: 'shield', ops: [{ op: 'blk', v: 9 }, { op: 'hpx', v: 2 }] },
-    massacre: { name: '학살', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 7, all: true }] },
+    bloodGuard: { name: '혈계', cost: 1, type: 'skill', rarity: 'common', stance: 'blood', sig: 'shield', ops: [{ op: 'blk', v: 14 }, { op: 'hpx', v: 1 }] },
+    massacre: { name: '학살', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 9, all: true }] },
     chainSlash: { name: '사슬 베기', cost: 1, type: 'attack', rarity: 'common', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 5, hits: 2 }] },
     heartPierce: { name: '심장 찌르기', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'blood', sig: 'sword', ops: [{ op: 'dmg', v: 12 }, { op: 'st', who: 'foe', key: 'bleed', v: 4 }] },
     bloodScript: { name: '혈서', cost: 1, type: 'skill', rarity: 'common', stance: 'blood', sig: 'plus', ops: [{ op: 'blk', v: 4 }, { op: 'draw', v: 1 }] },
@@ -82,7 +82,7 @@
     manaCycle: { name: '마나 순환', cost: 1, type: 'skill', rarity: 'uncommon', stance: 'star', sig: 'star', ops: [{ op: 'eng', v: 2 }, { op: 'draw', v: 1 }] },
     condense: { name: '응축', cost: 1, type: 'skill', rarity: 'common', stance: 'star', sig: 'shield', ops: [{ op: 'blk', v: 5 }, { op: 'st', who: 'me', key: 'res', v: 1 }] },
     starEye: { name: '성좌의 눈', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 8 }, { op: 'draw', v: 2 }] },
-    starRain: { name: '유성우', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 4, hits: 2, all: true }] },
+    starRain: { name: '유성우', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 5, hits: 2, all: true }] },
     timeWarp: { name: '시간 왜곡', cost: 1, type: 'skill', rarity: 'rare', stance: 'star', sig: 'star', exhaust: true, ops: [{ op: 'draw', v: 3 }, { op: 'eng', v: 1 }] },
     starJudgment: { name: '별의 심판', cost: 3, type: 'attack', rarity: 'rare', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 18 }, { op: 'st', who: 'me', key: 'res', v: 2 }] },
     resonanceBurst: { name: '공명 폭발', cost: 1, type: 'attack', rarity: 'uncommon', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 6, resScale: 5 }] },
@@ -98,8 +98,8 @@
     ironArmor: { name: '철갑', cost: 2, type: 'skill', rarity: 'uncommon', stance: 'iron', sig: 'shield', ops: [{ op: 'blk', v: 12 }, { op: 'draw', v: 1 }] },
     preciseShot: { name: '정밀 사격', cost: 3, type: 'attack', rarity: 'rare', stance: 'iron', sig: 'crosshair', ops: [{ op: 'dmg', v: 29 }] },
     hound: { name: '사냥개', cost: 1, type: 'skill', rarity: 'common', stance: 'iron', sig: 'crosshair', ops: [{ op: 'st', who: 'foe', key: 'mark', v: 3 }] },
-    executeShot: { name: '처형 사격', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'iron', sig: 'crosshair', ops: [{ op: 'dmg', v: 10, markedBonus: true }] },
-    trench: { name: '진지 구축', cost: 1, type: 'skill', rarity: 'common', stance: 'iron', sig: 'shield', ops: [{ op: 'blk', v: 6 }, { op: 'nextEng', v: 1 }] },
+    executeShot: { name: '처형 사격', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'iron', sig: 'crosshair', ops: [{ op: 'dmg', v: 13, markedBonus: true }] },
+    trench: { name: '진지 구축', cost: 1, type: 'skill', rarity: 'common', stance: 'iron', sig: 'shield', ops: [{ op: 'blk', v: 8 }, { op: 'nextEng', v: 1 }] },
     pointShot: { name: '일점 사격', cost: 3, type: 'attack', rarity: 'rare', stance: 'iron', sig: 'crosshair', ops: [{ op: 'dmg', v: 11, hits: 2 }] }
   };
 

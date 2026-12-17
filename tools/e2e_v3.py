@@ -180,6 +180,208 @@ def wait_vfx_catch(page, timeout_ms=2600):
         return None
 
 
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  v4.0 검수 — 키워드 도감(툴팁·상세) · 내실 QoL
+# ══════════════════════════════════════════════════════════════════════
+def v4_battle_setup(pg):
+    pg.evaluate("""()=>{const E=window.Engine; const r=window.OGB.run; r.phase='battle'; r.hp=r.maxHp; r.energy=3;
+      E.startCombat(r,['ghoulDog','ghoulDog']); r.combatTier='normal'; r.endless={on:false,depth:0}; window.OGB.go('battle');}""")
+    pg.wait_for_timeout(900)
+
+
+def v4_checks(pg):
+    log("  ── v4.0 키워드 도감 · 카드 상세 · 내실 ──")
+    v4_battle_setup(pg)
+
+    # ① 키워드 사전 — 실제 메커닉 용어의 정확한 규칙
+    gl = pg.evaluate("""()=>{const G=window.GLOSSARY;
+      const ids=['bleed','mark','res','weak','str','curse','thorns','block','pierce','exhaust','charge','crit','hpLoss','orbCorrupt','aff:overload','boon:critAlways','cur:exhaust'];
+      return ids.map(id=>{const k=G.entry(id); return k?{id:id,name:k.name,rules:k.rule.length,short:k.short}:null;});}""")
+    report["v4_glossary"] = gl
+    assert all(gl), "키워드 사전 누락: %s" % [i for i, x in enumerate(gl) if not x]
+    names = [x["name"] for x in gl]
+    assert "출혈" in names and "과부하" in names and "방어 관통" in names, "핵심 용어 누락: %s" % names
+    assert all(x["rules"] >= 1 and x["short"] for x in gl), "규칙/요약 없는 키워드: %s" % gl
+    log("  ✔ 키워드 사전 %d종 확인 (출혈·과부하 포함)" % len(gl))
+
+    # ② 카드 호버 → 카드 옆 키워드 패널 (슬더스식)
+    pg.locator("#hand .card").first.hover()
+    pg.wait_for_timeout(420)
+    kw = pg.evaluate("""()=>{const b=document.getElementById('kwtips'); const tips=[...b.querySelectorAll('.kw-tip')];
+      return {hidden:b.classList.contains('hidden'), n:tips.length, text:b.textContent,
+        names:tips.map(t=>t.querySelector('.kw-h b').textContent), w:b.getBoundingClientRect().width};}""")
+    report["v4_kw_hover_pc"] = {"n": kw["n"], "names": kw["names"]}
+    assert not kw["hidden"] and kw["n"] >= 1, "카드 호버 키워드 패널 없음: %s" % kw
+    assert len(kw["text"]) > 10 and kw["w"] > 80, "키워드 설명이 비었거나 폭이 0: %s" % kw
+    shot(pg, "pc_40_kw_hover")
+    log("  ✔ 카드 호버 키워드 패널: %s" % kw["names"])
+
+    # ③ 상태이상 배지 툴팁 — 출혈/약화 정확한 규칙
+    pg.evaluate("""()=>{const r=window.OGB.run; r.combat.enemies[0].st.bleed=3; r.combat.enemies[0].st.weak=2; window.OGB.renderBattle();}""")
+    pg.wait_for_timeout(280)
+    chip = pg.locator("#enemyRow .chip.bleed").first
+    assert chip.count() == 1, "출혈 배지가 렌더되지 않음"
+    pg.mouse.move(6, 300)
+    pg.wait_for_timeout(150)
+    pg.evaluate("""()=>{const el=document.querySelector('#enemyRow .chip.bleed');
+      el.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));}""")
+    pg.wait_for_timeout(350)
+    tip = pg.evaluate("()=>{const t=document.getElementById('tooltip'); return {hidden:t.classList.contains('hidden'), text:t.textContent, kws:t.querySelectorAll('.kw-tip').length};}")
+    report["v4_chip_tip"] = {"kws": tip["kws"], "text": tip["text"][:90]}
+    assert not tip["hidden"] and tip["kws"] >= 1 and "출혈" in tip["text"], "출혈 배지 툴팁 실패: %s" % tip
+    shot(pg, "pc_41_status_tip")
+
+    # ④ 적 의도 배지 툴팁에도 키워드 카드
+    pg.evaluate("""()=>{const el=document.querySelector('#enemyRow .enemy .intent');
+      el.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));}""")
+    pg.wait_for_timeout(350)
+    itip = pg.evaluate("()=>{const t=document.getElementById('tooltip'); return {hidden:t.classList.contains('hidden'), kws:t.querySelectorAll('.kw-tip').length, text:t.textContent.slice(0,60)};}")
+    report["v4_intent_tip"] = itip
+    assert not itip["hidden"] and itip["kws"] >= 1, "적 의도 툴팁에 키워드 설명 없음: %s" % itip
+
+    # ⑤ 오브 개조 이력 → 카드 상세 (확대 카드 + 이력 + 키워드)
+    pg.evaluate("""()=>{const E=window.Engine; const r=window.OGB.run;
+      r.orbs.push({type:'evolution',uid:'v4o1'});
+      const card=r.deck.find(c=>c.id==='strike')||r.deck[0];
+      E.craft(r, r.orbs.length-1, card.uid, 'dmg');
+      card.m.aff='overload'; window.OGB.ui.kwFor=null; window.OGB.renderBattle();}""")
+    pg.wait_for_timeout(300)
+    pg.click("#btnDeck")
+    pg.wait_for_timeout(450)
+    pg.locator(".deck-grid .card").first.click()
+    pg.wait_for_timeout(550)
+    det = pg.evaluate("""()=>{const d=document.querySelector('.card-detail'); if(!d) return null;
+      return {kws:d.querySelectorAll('.kw-tip').length, hist:[...d.querySelectorAll('.cd-hist .hrow')].map(x=>x.textContent),
+        hasOverload:d.textContent.includes('과부하'), hasBigCard:!!d.querySelector('.cd-card .card'), meta:d.querySelector('.cd-meta').textContent};}""")
+    report["v4_card_detail"] = det
+    assert det and det["hasBigCard"], "카드 상세 모달이 열리지 않음"
+    assert det["kws"] >= 1 and det["hasOverload"], "카드 상세에 키워드/과부하 설명 없음: %s" % det
+    assert any("피해 +3" in h for h in det["hist"]), "오브 개조 이력이 비었음: %s" % det["hist"]
+    shot(pg, "pc_42_card_detail")
+    pg.click("#modalClose")
+    pg.wait_for_timeout(250)
+
+    # ⑥ 전투 로그 서랍
+    pg.click("#btnLog")
+    pg.wait_for_timeout(350)
+    lg = pg.evaluate("""()=>{const s=document.getElementById('scr-battle'); const b=document.getElementById('battleLog');
+      const cs=getComputedStyle(b); return {open:s.classList.contains('log-open'), rows:b.querySelectorAll('div').length, opacity:cs.opacity};}""")
+    report["v4_log_drawer"] = lg
+    assert lg["open"] and float(lg["opacity"]) > 0.5, "전투 로그 서랍이 열리지 않음: %s" % lg
+    pg.keyboard.press("l")
+    pg.wait_for_timeout(200)
+    assert pg.evaluate("()=>!document.getElementById('scr-battle').classList.contains('log-open')"), "L 키로 로그가 닫히지 않음"
+
+    # ⑦ 소멸 더미 — 소멸 카드 사용 후 카운터/모달
+    pg.evaluate("""()=>{const E=window.Engine; const r=window.OGB.run; r.energy=3; r.hand.push(E.makeCard('mend')); window.OGB.renderBattle();}""")
+    pg.wait_for_timeout(300)
+    uid = pg.evaluate("""()=>{const h=window.OGB.run.hand; const c=h.find(x=>x.id==='mend');
+      const el=document.querySelector('.card[data-uid=\"'+c.uid+'\"]'); el.click(); return c.uid;}""")
+    pg.wait_for_timeout(900)
+    try:
+        idle(pg)
+    except Exception:
+        pass
+    ex = pg.evaluate("""()=>{const r=window.OGB.run; const b=document.getElementById('pileExhaust');
+      return {n:(r.exhaustPile||[]).length, visible:!b.classList.contains('hidden'), count:document.getElementById('exhaustCount').textContent};}""")
+    report["v4_exhaust"] = ex
+    assert ex["n"] >= 1 and ex["visible"], "소멸 더미 카운터가 뜨지 않음: %s" % ex
+    pg.click("#pileExhaust")
+    pg.wait_for_timeout(400)
+    em = pg.evaluate("()=>{const t=document.getElementById('modalTitle').textContent; return {title:t, cards:document.querySelectorAll('#modalBody .deck-grid .card').length};}")
+    report["v4_exhaust_modal"] = em
+    assert "소멸" in em["title"] and em["cards"] >= 1, "소멸 더미 모달 실패: %s" % em
+    shot(pg, "pc_43_exhaust")
+    pg.click("#modalClose")
+    pg.wait_for_timeout(200)
+
+    # ⑧ 설정 — 1×/2× 속도 · 화면 흔들림 토글 + localStorage 저장
+    pg.click("#btnMenu")
+    pg.wait_for_timeout(350)
+    pg.locator("#segSpeed button[data-v='2']").click()
+    pg.wait_for_timeout(250)
+    pg.locator("#segShake button[data-v='0']").click()
+    pg.wait_for_timeout(250)
+    st = pg.evaluate("""()=>{const s=window.OGB.settings(); const raw=localStorage.getItem('orbcrafter.meta.v1')||'';
+      return {speed:s.speed, shake:s.shake, saved:raw.includes('"speed":2') && raw.includes('"shake":false')};}""")
+    report["v4_settings"] = st
+    assert st["speed"] == 2 and st["shake"] is False, "속도/흔들림 설정이 적용되지 않음: %s" % st
+    assert st["saved"], "설정이 localStorage에 저장되지 않음: %s" % st
+    shot(pg, "pc_44_settings")
+    pg.locator("#segSpeed button[data-v='1']").click()
+    pg.wait_for_timeout(200)
+    pg.locator("#segShake button[data-v='1']").click()
+    pg.wait_for_timeout(200)
+    pg.click("#modalClose")
+    pg.wait_for_timeout(200)
+
+    # ⑨ 키보드 — D 덱 · Esc 닫기
+    pg.keyboard.press("d")
+    pg.wait_for_timeout(400)
+    assert pg.locator("#overlay:not(.hidden)").count() == 1, "D 키로 덱이 열리지 않음"
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(300)
+    assert pg.locator("#overlay.hidden").count() == 1, "Esc 키로 모달이 닫히지 않음"
+    log("  ✔ 내실: 로그 서랍 · 소멸 더미 · 속도/흔들림 · 키보드")
+
+    # 전투 중 프레임 (v4 레이어 포함)
+    pg.mouse.move(640, 300)
+    pg.wait_for_timeout(250)
+    pg.evaluate("()=>{ window.__bf=0; window.__bt=performance.now(); (function tick(){ window.__bf++; if(performance.now()-window.__bt<1500) requestAnimationFrame(tick); })(); }")
+    pg.wait_for_timeout(1700)
+    report["v4_battle_fps"] = pg.evaluate("()=>Math.round(window.__bf*1000/(performance.now()-window.__bt))")
+    log("  v4 battle fps:", report["v4_battle_fps"])
+    # 이후 기존 검수 흐름을 위해 결과 화면으로 복귀
+    pg.evaluate("()=>{document.getElementById('overlay').classList.add('hidden'); window.OGB.go('result');}")
+    pg.wait_for_timeout(500)
+
+
+def v4_history_checks(pg):
+    """런 종료 후 전적(최대 20) 기록·도감 표시."""
+    h = pg.evaluate("()=>window.OGB.history()")
+    report["v4_run_history"] = len(h)
+    assert len(h) >= 1, "런 전적이 기록되지 않음"
+    assert len(h) <= 20, "전적이 20개를 넘음: %d" % len(h)
+    pg.click("#btnResultCodex")
+    pg.wait_for_timeout(500)
+    rows = pg.locator(".hist-box .hist-row").count()
+    report["v4_history_rows"] = rows
+    assert rows >= 1, "도감 기록 탭에 런 전적이 없음"
+    shot(pg, "pc_45_run_history")
+    pg.click("#modalClose")
+    pg.wait_for_timeout(200)
+
+
+def v4_mobile_checks(pg):
+    log("  ── v4.0 모바일: 터치 툴팁 · 롱프레스 상세 ──")
+    # 상태이상 배지 탭 → 툴팁
+    pg.evaluate("""()=>{const r=window.OGB.run; r.combat.enemies[0].st.bleed=3; window.OGB.renderBattle();}""")
+    pg.wait_for_timeout(300)
+    pg.evaluate("""()=>{const el=document.querySelector('#enemyRow .chip.bleed');
+      el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch'}));}""")
+    pg.wait_for_timeout(400)
+    tip = pg.evaluate("()=>{const t=document.getElementById('tooltip'); return {hidden:t.classList.contains('hidden'), kws:t.querySelectorAll('.kw-tip').length, text:t.textContent.slice(0,70)};}")
+    report["mo_v4_chip_tip"] = tip
+    assert not tip["hidden"] and tip["kws"] >= 1 and "출혈" in tip["text"], "모바일 출혈 툴팁 실패: %s" % tip
+    shot(pg, "mo_40_status_tip")
+
+    # 카드 롱프레스 → 카드 상세
+    pg.evaluate("""()=>{const el=document.querySelector('#hand .card'); const r=el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',clientX:r.left+r.width/2,clientY:r.top+r.height/2}));}""")
+    pg.wait_for_timeout(800)
+    det = pg.evaluate("""()=>{const d=document.querySelector('.card-detail');
+      return d?{kws:d.querySelectorAll('.kw-tip').length, card:!!d.querySelector('.cd-card .card')}:null;}""")
+    report["mo_v4_detail"] = det
+    assert det and det["card"] and det["kws"] >= 1, "모바일 롱프레스 카드 상세 실패: %s" % det
+    shot(pg, "mo_41_card_detail")
+    pg.evaluate("""()=>{document.querySelectorAll('.card').forEach(el=>el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerType:'touch'})));}""")
+    pg.wait_for_timeout(200)
+    pg.click("#modalClose")
+    pg.wait_for_timeout(250)
+
+
 def pc_flow(b):
     log("\n=== PC 1280x800 ===")
     ctx = b.new_context(viewport={"width": 1280, "height": 800}, permissions=["clipboard-read", "clipboard-write"])
@@ -726,6 +928,7 @@ def pc_flow(b):
     assert pg.evaluate("window.OGB.seedCode(window.OGB.run.seed)") in hl["text"], "하이라이트에 시드 코드 없음"
     assert "37" in hl["text"], "한 방 최고 피해 표시 없음: %s" % hl["text"]
     shot(pg, "pc_30_result")
+    v4_history_checks(pg)
 
     # 도감 (유물 탭 포함)
     pg.click("#btnResultCodex"); pg.wait_for_timeout(500)
@@ -754,6 +957,8 @@ def pc_flow(b):
     report["difficulty_scaling"] = diff
     assert diff["hp_ratio"] > 1.6 and diff["dmg_ratio"] > 1.3, "무한 심연 난이도 스케일 미적용: %s" % diff
     assert diff["bosses"] == ["warden", "constellation", "abyssLord"], "층별 보스 매핑 오류: %s" % diff["bosses"]
+
+    v4_checks(pg)
 
     # 프레임
     pg.evaluate("()=>{ window.__fps=0; window.__ft0=performance.now(); (function tick(){ window.__fps++; if(performance.now()-window.__ft0<1500) requestAnimationFrame(tick); })(); }")
@@ -817,6 +1022,9 @@ def mobile_flow(b):
     report["v3_mo_visual"] = mv
     assert mv["w"] > 200 and mv["on"] and mv["n"] >= 14, "모바일 앰비언트 미동작: %s" % mv
     assert mv["ground"] >= 2 and mv["fog"] >= 2 and mv["floor"], "모바일 발밑 레이어/바닥색 누락: %s" % mv
+
+    # ── v4.0 모바일 키워드 툴팁 · 롱프레스 상세 ──
+    v4_mobile_checks(pg)
 
     # 카드 사용 (탭) → VFX
     v0 = vfx_state(pg)["spawned"]

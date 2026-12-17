@@ -20,6 +20,7 @@
 <link rel="preload" as="image" href="assets/art/hero_iron_full.webp">
 <link rel="preload" as="image" href="assets/art/arena_wall.webp">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/v4.css">
 </head>
 <body data-screen="title">
 
@@ -77,7 +78,7 @@
   <section class="screen" id="scr-title">
     <div class="title-kv" aria-hidden="true"><img src="assets/art/hero_star.webp" alt=""></div>
     <button class="tb-btn title-audio" data-audio-toggle title="소리 켜기/끄기" aria-label="소리 설정"><span class="au-ic">🔊</span></button>
-    <div class="title-wrap">
+    <div class="title-wrap"><div class="tw-in">
       <div class="logo-sigil">◈</div>
       <h1 class="logo">ORB<span>CRAFTER</span></h1>
       <p class="logo-kr">오브 크래프터</p>
@@ -95,10 +96,11 @@
         <button class="mini-btn" id="btnSeedInput" title="공유받은 시드 코드로 시작">코드</button>
       </div>
       <div class="record-line" id="recordLine"></div>
+      </div>
     </div>
     <div class="title-foot">
       <button class="support-link" data-support>☕ 개발자 커피 한 잔 후원</button>
-      <div class="ver-line">v3.0 통합감 · 손맛 · 출시 완성판</div>
+      <div class="ver-line">v4.0 패키지급 프레임 · 질감 · 키워드 도감</div>
     </div>
   </section>
 
@@ -127,10 +129,20 @@
       <div class="arena-shade"></div>
       <div class="arena-floor"></div>
       <div class="arena-glow"></div>
+      <div class="arena-fog fog-back" aria-hidden="true"></div>
       <canvas id="ambient" class="arena-ambient" aria-hidden="true"></canvas>
       <div class="intent-forecast" id="intentForecast"></div>
       <div class="hero" id="hero"></div>
       <div class="enemy-row" id="enemyRow"></div>
+      <div class="arena-fg" id="arenaFg" aria-hidden="true">
+        <div class="fg-pillar fg-l"></div>
+        <div class="fg-pillar fg-r"></div>
+        <svg class="fg-chain fg-chain-l" viewBox="0 0 120 420" preserveAspectRatio="none"><path d="M62 0 C 58 90, 44 190, 30 300 C 24 340, 18 380, 14 420"/><path class="fg-chain-2" d="M96 0 C 92 70, 80 150, 74 240 C 70 300, 68 370, 66 420"/></svg>
+        <svg class="fg-chain fg-chain-r" viewBox="0 0 120 420" preserveAspectRatio="none"><path d="M58 0 C 62 90, 76 190, 90 300 C 96 340, 102 380, 106 420"/><path class="fg-chain-2" d="M24 0 C 28 70, 40 150, 46 240 C 50 300, 52 370, 54 420"/></svg>
+        <div class="fg-vig-l"></div>
+        <div class="fg-vig-r"></div>
+      </div>
+      <div class="arena-fog fog-front" aria-hidden="true"></div>
       <div class="turn-banner hidden" id="turnBanner"><b></b><span></span></div>
       <div class="boss-intro hidden" id="bossIntro" aria-live="polite">
         <div class="bi-veil"></div>
@@ -154,9 +166,13 @@
       <button class="pile pile-discard" id="pileDiscard" data-tip="버릴 더미 — 클릭하면 이번 전투에서 버린 카드 목록을 연다">
         <span class="pile-ic">▥</span><b id="discardCount">0</b><i>버릴</i>
       </button>
+      <button class="pile pile-exhaust hidden" id="pileExhaust" data-tip="소멸 더미 — 이번 전투에서 소멸한 카드. 전투가 끝나면 덱으로 돌아온다">
+        <span class="pile-ic">✦</span><b id="exhaustCount">0</b><i>소멸</i>
+      </button>
     </div>
     <button class="end-turn" id="btnEndTurn"><span class="et-main">턴 종료</span><span class="et-key">Space</span></button>
     <button class="hint-btn" id="btnHint" data-tip="조작법 다시 보기" aria-label="조작법 보기">?</button>
+    <button class="log-btn" id="btnLog" data-tip="전투 로그 — 최근 피해·방어·유물·오브 효과 (L)" aria-label="전투 로그">≡</button>
     <div class="orb-rail" id="orbRail"></div>
     <div class="battle-log" id="battleLog"></div>
     <div class="battle-hint hidden" id="battleHint"></div>
@@ -261,12 +277,16 @@
 <div id="fx"></div>
 <canvas id="vfx" aria-hidden="true"></canvas>
 <div id="hitVignette"></div>
+<div id="caFlash"></div>
+<div id="kwtips" class="hidden"></div>
+<div id="grain" aria-hidden="true"></div>
 <div id="toasts"></div>
 <div id="popups"></div>
 <div id="flash"></div>
 <div id="tooltip" class="tooltip hidden" role="tooltip"></div>
 
 <script src="js/data.js"></script>
+<script src="js/glossary.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/vfx.js"></script>
 <script src="js/ambient.js"></script>
