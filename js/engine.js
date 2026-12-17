@@ -107,7 +107,10 @@
       deck: [], hand: [], drawPile: [], discardPile: [], exhaustPile: [],
       orbs: [], act: 1, row: 0, node: 0, map: null, phase: 'map',
       combat: null, reward: null, shop: null, event: null, rest: null,
-      log: [], stats: { kills: 0, elites: 0, bosses: 0, turns: 0, damage: 0, taken: 0, cardsPlayed: 0, orbsUsed: 0, fights: 0 },
+      log: [], stats: {
+        kills: 0, elites: 0, bosses: 0, turns: 0, damage: 0, taken: 0, cardsPlayed: 0, orbsUsed: 0, fights: 0,
+        bestHit: 0, bestHitCard: null, bestHitTo: '', cardDmg: {}
+      },
       crafted: [], earned: [], tiles: [], titles: [],
       endless: { on: false, depth: 0 }, pendingBossNoDmg: true,
       relics: [], relicFlags: {}, relicFx: [],
@@ -350,6 +353,13 @@
             const info = calcDamage(run, card, base, tgt, mult, cor);
             const dmg = applyEnemyDamage(run, tgt, info.dmg, o.pierce || cor.indexOf('pierce') >= 0);
             run.stats.damage += dmg;
+            /* 런 하이라이트 — 카드별 누적 피해 · 최대 한 방 */
+            if (run.stats.cardDmg) run.stats.cardDmg[card.uid] = (run.stats.cardDmg[card.uid] || 0) + dmg;
+            if (dmg > (run.stats.bestHit || 0)) {
+              run.stats.bestHit = dmg;
+              run.stats.bestHitCard = card.id;
+              run.stats.bestHitTo = tgt.name;
+            }
             ev.push({ t: 'dmg', side: 'foe', idx: run.combat.enemies.indexOf(tgt), v: dmg, crit: info.crit, pierce: o.pierce, raw: info.dmg, cardId: card.id });
             if (tgt.hp <= 0) { ev.push({ t: 'kill', idx: run.combat.enemies.indexOf(tgt) }); onKill(run, tgt, ev); }
             // 적의 가시 — 공격할 때마다 반격
@@ -436,6 +446,96 @@
     if (crit) dmg *= 2;
     if (target.st.mark > 0) dmg *= (1 + (run.stance === 'iron' ? 0.20 : 0.15) * target.st.mark);
     return { dmg: Math.max(0, Math.round(dmg)), crit: crit };
+  }
+
+  /* ───────────── 피해 미리보기 (RNG 소비 없음 · 상태 변경 없음) ─────────────
+   * 카드 호버·드래그 시 적 HP바에 "어디까지 깎이는지"를 보여주기 위한 계산.
+   * calcDamage()와 같은 식을 쓰되, 치명타는 확률이라 최소(비치명)·최대(치명) 두 값을 낸다. */
+  function previewDamage(run, card, targetIdx) {
+    if (!run || !run.combat || !card) return null;
+    const d = cardDef(card);
+    if (!d) return null;
+    const ops = buildOps(card).filter((o) => o.op === 'dmg');
+    if (!ops.length) return null;
+    const m = card.m || {};
+    const cor = m.cor || [];
+    const alive = aliveEnemies(run);
+    if (!alive.length) return null;
+
+    let targets;
+    const first = ops[0];
+    if (first.all) targets = alive.slice();
+    else if (targetIdx !== undefined && targetIdx !== null && run.combat.enemies[targetIdx] && run.combat.enemies[targetIdx].hp > 0) targets = [run.combat.enemies[targetIdx]];
+    else targets = alive.slice(0, 1);
+
+    let repeats = 1;
+    if (cor.indexOf('double') >= 0) repeats += 1;
+    if (run.st.res > 0) repeats += 1;
+    const chargeMult = run.charge > 0 ? run.charge : 1;
+    const mods = { mult: 1, dmg: 0 };
+    if (hasRelic(run, 'warDrum') && !(run.relicFlags && run.relicFlags.warDrum)) mods.dmg = 4;
+
+    /* 한 번의 피해량 — calcDamage()에서 난수(치명타)만 뺀 것 */
+    function oneHit(base, tgt, mult) {
+      let dmg = base + (run.st.str || 0);
+      if (run.st.weak > 0) dmg = dmg * 0.75;
+      if (m.aff === 'duel' && run.hp <= run.maxHp * 0.5) dmg *= 2;
+      if (run.stance === 'blood') {
+        if (run.hp <= run.maxHp * 0.5) dmg *= 1.35;
+        dmg += Math.min(6, tgt.st.bleed || 0);
+      }
+      if (hasRelic(run, 'emberHeart') && run.hp <= run.maxHp * 0.5) dmg *= 1.15;
+      if (mult > 1) dmg *= mult;
+      if (cor.indexOf('dmgDouble') >= 0) dmg *= 2;
+      if (tgt.st.mark > 0) dmg *= (1 + (run.stance === 'iron' ? 0.20 : 0.15) * tgt.st.mark);
+      return Math.max(0, Math.round(dmg));
+    }
+    function critInfo(tgt) {
+      if (cor.indexOf('critAlways') >= 0) return { chance: 1, forced: true };
+      if (run.stance === 'iron' && tgt.st.mark > 0) return { chance: Math.min(0.9, 0.28 * tgt.st.mark), forced: false };
+      return { chance: 0, forced: false };
+    }
+
+    const out = [];
+    let totalMin = 0, totalMax = 0;
+    targets.forEach((tgt) => {
+      let block = tgt.block || 0;
+      let hpMin = tgt.hp, hpMax = tgt.hp;
+      const ci = critInfo(tgt);
+      const pierce = first.pierce || cor.indexOf('pierce') >= 0;
+      let hitsCount = 0;
+      ops.forEach((o) => {
+        const hits = o.hits || 1;
+        for (let r = 0; r < repeats; r++) {
+          for (let h = 0; h < hits; h++) {
+            if (hpMin <= 0) break;
+            let base = o.v + mods.dmg;
+            if (o.resScale) base += run.st.res * o.resScale;
+            if (o.markedBonus && tgt.st.mark > 0) base *= 2;
+            const useCharge = (o === ops[0]);
+            const per = oneHit(base, tgt, useCharge ? chargeMult : 1);
+            const perMax = ci.chance >= 1 ? per * 2 : per;
+            const absorbMin = pierce ? 0 : Math.min(block, per);
+            const absorbMax = pierce ? 0 : Math.min(block, perMax);
+            hpMin = Math.max(0, hpMin - (per - absorbMin));
+            hpMax = Math.max(0, hpMax - (perMax - absorbMax));
+            block = Math.max(0, block - absorbMax);
+            totalMin += per - absorbMin;
+            totalMax += perMax - absorbMax;
+            hitsCount++;
+          }
+        }
+      });
+      out.push({
+        idx: run.combat.enemies.indexOf(tgt), name: tgt.name,
+        hits: hitsCount, block: tgt.block || 0, pierced: pierce,
+        dmgMin: tgt.hp - hpMin, dmgMax: tgt.hp - hpMax,
+        hpAfterMin: hpMin, hpAfterMax: hpMax,
+        lethal: hpMax <= 0, lethalCertain: hpMin <= 0,
+        critChance: ci.chance, forcedCrit: ci.forced
+      });
+    });
+    return { targets: out, totalMin, totalMax, repeats };
   }
 
   function applyEnemyDamage(run, e, amount, pierce) {
@@ -1040,7 +1140,7 @@
   root.Engine = {
     RNG, createRun, genActMap, startCombat, playCard, endTurn, drawCards,
     cardCost, cardPower, cardSignature, describe: DB.describe,
-    playable, needsTarget, aliveEnemies, intentOf, previewIntents,
+    playable, needsTarget, aliveEnemies, intentOf, previewIntents, previewDamage,
     startReward, takeRewardCard, takeRewardOrb, takeRewardRelic, skipReward, closeReward,
     craft, evolutionOptions, makeCard, cloneCard, findCard,
     startRest, restHeal, restForge, startShop, shopBuyCard, shopBuyOrb, shopBuyRelic, removeCard,

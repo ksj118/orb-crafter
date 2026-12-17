@@ -98,7 +98,7 @@
     </div>
     <div class="title-foot">
       <button class="support-link" data-support>☕ 개발자 커피 한 잔 후원</button>
-      <div class="ver-line">v2.1 전신 스탠딩 · 아레나 개편 · 상용 완성도</div>
+      <div class="ver-line">v3.0 통합감 · 손맛 · 출시 완성판</div>
     </div>
   </section>
 
@@ -125,11 +125,22 @@
       <div class="arena-bg" id="arenaBg"></div>
       <div class="arena-bg-tint"></div>
       <div class="arena-shade"></div>
+      <div class="arena-floor"></div>
       <div class="arena-glow"></div>
+      <canvas id="ambient" class="arena-ambient" aria-hidden="true"></canvas>
       <div class="intent-forecast" id="intentForecast"></div>
       <div class="hero" id="hero"></div>
       <div class="enemy-row" id="enemyRow"></div>
       <div class="turn-banner hidden" id="turnBanner"><b></b><span></span></div>
+      <div class="boss-intro hidden" id="bossIntro" aria-live="polite">
+        <div class="bi-veil"></div>
+        <div class="bi-sigil" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="bi-inner">
+          <div class="bi-act" id="biAct">ACT 1 BOSS</div>
+          <div class="bi-name" id="biName">성흔의 파수꾼</div>
+          <div class="bi-sub" id="biSub">붉은 심연이 열린다</div>
+        </div>
+      </div>
       <div class="target-layer hidden" id="targetLayer"><svg id="targetArrowSvg" aria-hidden="true"></svg></div>
     </div>
     <div class="hand-wrap">
@@ -218,6 +229,7 @@
       <h1 id="resultTitle">사망</h1>
       <p id="resultSub"></p>
       <div class="result-stats" id="resultStats"></div>
+      <div class="run-highlights" id="runHighlights"></div>
       <h3 class="top3-title">이번 판 최강 개조 카드 TOP 3</h3>
       <div class="top3" id="top3"></div>
       <div class="unlocked" id="unlocked"></div>
@@ -257,6 +269,7 @@
 <script src="js/data.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/vfx.js"></script>
+<script src="js/ambient.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/ui.js"></script>
 </body>
