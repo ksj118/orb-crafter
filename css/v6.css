@@ -417,8 +417,8 @@ body[data-zone="void"] .enemy .sprite img, body[data-zone="void"] .boss-unit .sp
   background: radial-gradient(circle, transparent 0 24%, rgba(255,212,121,.10) 27%, rgba(255,212,121,.14) 72%, transparent 78%);
   box-shadow: inset 0 0 20px rgba(255,200,90,.18);
   transition: background .12s, box-shadow .12s; }
-.qa-band.near { background: radial-gradient(circle, transparent 0 20%, rgba(255,220,140,.2) 25%, rgba(255,220,140,.3) 74%, transparent 80%);
-  box-shadow: inset 0 0 34px rgba(255,210,110,.45), 0 0 30px rgba(255,200,90,.25); }
+.qa-band.near { background: radial-gradient(circle, transparent 0 22%, rgba(255,220,140,.16) 27%, rgba(255,220,140,.22) 74%, transparent 80%);
+  box-shadow: inset 0 0 34px rgba(255,210,110,.4), 0 0 30px rgba(255,200,90,.22); }
 .qa-band.hit { animation: qaBandHit .4s ease-out; }
 @keyframes qaBandHit { 0% { transform: scale(1); filter: brightness(2.4); } 100% { transform: scale(1.14); filter: brightness(1); } }
 .qa-ticks { position: absolute; width: 200px; height: 200px; border-radius: 50%; pointer-events: none;
@@ -426,7 +426,7 @@ body[data-zone="void"] .enemy .sprite img, body[data-zone="void"] .boss-unit .sp
   -webkit-mask: radial-gradient(circle, transparent 0 88px, #000 89px 96px, transparent 97px);
   mask: radial-gradient(circle, transparent 0 88px, #000 89px 96px, transparent 97px); opacity: .55; }
 .qa-ring-target { position: absolute; width: 60px; height: 60px; border-radius: 50%;
-  border: 2px dashed rgba(255,220,140,.85); box-shadow: 0 0 22px rgba(255,200,90,.45) inset, 0 0 16px rgba(255,200,90,.35); }
+  border: 2.5px dashed #fff6e0; box-shadow: 0 0 22px rgba(255,200,90,.5) inset, 0 0 20px rgba(255,235,175,.65); }
 .qa-core { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #ffd479; box-shadow: 0 0 18px #ffd479; }
 .qa-ring { position: absolute; border-radius: 50%; border: 2px solid rgba(255,240,220,.9); box-shadow: 0 0 18px rgba(255,220,180,.55); }
 .qa-ring.hot { border-color: #fff; border-width: 3px; box-shadow: 0 0 26px rgba(255,230,170,.95), 0 0 46px rgba(255,180,90,.6); }
