@@ -90,25 +90,36 @@ def main():
             if (!c) return null; OGB.qte.start('rune', c, () => {}); const k = OGB.qte.state().kind; OGB.qte.close(); return k; }""")
         checks["star_qte_ok"] = checks["star_qte_kind"] == "rune"
         # 기갑 조준 — 타이머 시작 보정 + 빗나감 패널티
-        aim = pg.evaluate("""async () => {
+        # A) 등장 애니메이션 후 타이머 시작 (탭 없이 측정)
+        aim_t = pg.evaluate("""async () => {
             const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             const ringR = () => { const e = document.getElementById('qaRing'); const w = e ? parseFloat(e.style.width) : NaN; return isFinite(w) ? w / 2 : NaN; };
-            window.__r = null; const t0 = performance.now();
-            OGB.qte.start('aim', Engine.makeCard('snipe'), (r) => { window.__r = r; });
+            const t0 = performance.now();
+            OGB.qte.start('aim', Engine.makeCard('snipe'), () => {});
             let bandAt = null;
             while (performance.now() - t0 < 3000) {
                 if (Math.abs(ringR() - 30) <= 18) { bandAt = Math.round(performance.now() - t0); break; }
                 await sleep(4);
             }
-            while (!(ringR() <= 95)) await sleep(4);
+            OGB.qte.close();
+            return { bandAt: bandAt };
+        }""")
+        # B) 밴드 밖 탭 = 시간 패널티 (즉시 FAIL 아님)
+        aim = pg.evaluate("""async () => {
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const ringR = () => { const e = document.getElementById('qaRing'); const w = e ? parseFloat(e.style.width) : NaN; return isFinite(w) ? w / 2 : NaN; };
+            window.__r = null;
+            OGB.qte.start('aim', Engine.makeCard('snipe'), (r) => { window.__r = r; });
+            while (!(ringR() > 0)) await sleep(2);
+            while (!(ringR() <= 95)) await sleep(2);
             document.getElementById('qte').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
             await sleep(80);
             const miss = { done: OGB.qte.state().done, mark: (document.querySelector('#qaMark') || {}).textContent };
             OGB.qte.close();
-            return { bandAt: bandAt, miss: miss };
+            return { miss: miss, bandAtRing: Math.round(ringR()) };
         }""")
-        checks["aim"] = aim
-        checks["aim_timer_ok"] = (aim.get("bandAt") or 0) >= 650
+        checks["aim"] = {"timing": aim_t, "miss": aim}
+        checks["aim_timer_ok"] = (aim_t.get("bandAt") or 0) >= 650
         checks["aim_miss_ok"] = aim["miss"]["done"] is False and "빗나감" in (aim["miss"]["mark"] or "")
         # 결과·진엔딩 화면 요소
         checks["duration_ui"] = pg.evaluate("""() => { OGB.run.playMs = 60000; OGB.concludeSortie('dead');

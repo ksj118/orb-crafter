@@ -567,8 +567,9 @@ body[data-screen="ending"] #scr-ending { display: flex; }
 .run-time.ending-time { margin-bottom: 14px; }
 .run-time .et-wipe {
   display: block; margin-top: 7px; max-width: 46ch; font-size: 10.5px; line-height: 1.45; font-style: normal;
-  color: #ffb3c0; text-align: center;
+  color: #ffb3c0; text-align: center; word-break: keep-all;
 }
+.run-time .rt-k, .run-time .et-k, .run-time i { word-break: keep-all; }
 
 /* ── 무료 공개 · 가벼운 후원/피드백 안내 ── */
 .title-note {
