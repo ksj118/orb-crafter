@@ -13,7 +13,7 @@ window.runBatch = function (cfg) {
     stance: stance, smart: smart, runs: n, wins: 0,
     act1: 0, act2: 0, act3: 0, boss1Try: 0, boss2Try: 0, boss3Try: 0,
     deckSizeSum: 0, turnsSum: 0, killsSum: 0, hpLeftSum: 0,
-    corrupts: 0, jackpots: 0, craftedSim: 0,
+    corrupts: 0, jackpots: 0, craftedSim: 0, relicSum: 0, relicCounts: {},
     depths: {}, depthSum: 0, depthMax: 0,
     card: {}, corruptCards: 0, death: {}
   };
@@ -33,6 +33,8 @@ window.runBatch = function (cfg) {
     out.corrupts += r.corrupts;
     out.jackpots += r.jackpots;
     out.craftedSim += r.crafted.length;
+    out.relicSum += r.relicCount || 0;
+    (r.relics || []).forEach((id) => { out.relicCounts[id] = (out.relicCounts[id] || 0) + 1; });
     if (endless) {
       out.depthSum += r.depth;
       out.depthMax = Math.max(out.depthMax, r.depth);
@@ -50,6 +52,7 @@ window.runBatch = function (cfg) {
   out.avgAct = (out.act1 + out.act2 + out.act3) / n;
   out.avgDeck = out.deckSizeSum / n;
   out.avgTurnCards = out.turnsSum / n;
+  out.avgRelics = out.relicSum / n;
   out.avgDepth = out.depthSum / n;
   return out;
 };

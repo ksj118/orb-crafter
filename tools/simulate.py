@@ -35,12 +35,13 @@ def main():
                 )
                 results["%s_%s" % (st, "smart" if smart else "random")] = r
                 print(
-                    "%-16s win=%5.1f%%  avgAct=%.2f  avgDeck=%.1f  corrupt=%d jackpot=%d"
+                    "%-16s win=%5.1f%%  avgAct=%.2f  avgDeck=%.1f  avgRelics=%.1f  corrupt=%d jackpot=%d"
                     % (
                         "%s/%s" % (st, "smart" if smart else "random"),
                         r["winRate"] * 100,
                         r["avgAct"],
                         r["avgDeck"],
+                        r.get("avgRelics", 0),
                         r["corrupts"],
                         r["jackpots"],
                     ),

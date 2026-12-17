@@ -77,7 +77,24 @@
   }
 
   /* ───────────── 상태(버프/디버프) ───────────── */
-  function blankStatus() { return { bleed: 0, mark: 0, res: 0, weak: 0, str: 0 }; }
+  function blankStatus() { return { bleed: 0, mark: 0, res: 0, weak: 0, str: 0, curse: 0, thorns: 0 }; }
+
+  /* ───────────── 유물 (Relic) 헬퍼 ───────────── */
+  function hasRelic(run, id) { return !!(run && run.relics && run.relics.indexOf(id) >= 0); }
+  function grantRelic(run, id) {
+    if (!id || !DB.relics[id]) return null;
+    if (!run.relics) run.relics = [];
+    if (run.relics.indexOf(id) >= 0) return null;
+    run.relics.push(id);
+    return DB.relics[id];
+  }
+  function randomRelicId(run) {
+    const pool = DB.RELIC_IDS.filter((id) => (run.relics || []).indexOf(id) < 0);
+    if (!pool.length) return null;
+    return run.rng.pick(pool);
+  }
+  function relicEv(ev, id, text) { ev.push({ t: 'relic', id: id, text: text || '' }); }
+  function squeezeMoney(run, v) { return hasRelic(run, 'greedRing') ? Math.round(v * 0.85) : v; }
 
   /* ───────────── 런 생성 ───────────── */
   function createRun(seed, stanceId, opts) {
@@ -93,6 +110,7 @@
       log: [], stats: { kills: 0, elites: 0, bosses: 0, turns: 0, damage: 0, taken: 0, cardsPlayed: 0, orbsUsed: 0, fights: 0 },
       crafted: [], earned: [], tiles: [], titles: [],
       endless: { on: false, depth: 0 }, pendingBossNoDmg: true,
+      relics: [], relicFlags: {}, relicFx: [],
       runId: 'r' + seed + '_' + Date.now(),
       history: []
     };
@@ -162,6 +180,7 @@
     });
     run.combat = { enemies: enemies, turn: 1, over: false, result: null, log: [] };
     run.pendingBossNoDmg = true;
+    run.relicFlags = { warDrum: false };
     run.stats.fights++;
     run.drawPile = run.rng.shuffle(run.deck.slice());
     startPlayerTurn(run, true);
@@ -170,14 +189,20 @@
   function startPlayerTurn(run, first) {
     const ev = [];
     run.block = 0;
-    run.energy = run.maxEnergy + (run.nextEng || 0);
-    if (run.nextEng) { ev.push({ t: 'log', text: '이월된 에너지 +' + run.nextEng }); run.nextEng = 0; }
+    run.relicFlags = { warDrum: false };
+    let bonusEng = 0;
+    if (run.nextEng) { bonusEng += run.nextEng; ev.push({ t: 'log', text: '이월된 에너지 +' + run.nextEng }); run.nextEng = 0; }
+    if (first && hasRelic(run, 'manaCore')) { bonusEng += 1; relicEv(ev, 'manaCore', '첫 턴 에너지 +1'); }
+    if (hasRelic(run, 'crackedHourglass') && run.combat.turn % 3 === 0) { bonusEng += 1; relicEv(ev, 'crackedHourglass', '에너지 +1'); }
+    run.energy = run.maxEnergy + bonusEng;
+    // 유물: 수호자의 인장 — 매 턴 시작 방어 4
+    if (hasRelic(run, 'wardenSeal')) { run.block += 4; ev.push({ t: 'blk', side: 'me', v: 4, relic: true }); relicEv(ev, 'wardenSeal', '방어 +4'); }
     // 태세 패시브
     if (run.stance === 'star' && run.st.res < 3) { run.st.res += 1; ev.push({ t: 'status', side: 'me', key: 'res', v: 1, passive: true }); }
     // 손패 정리 후 5장 드로우
     if (!first) run.hand = [];
     drawCards(run, 5, ev);
-    ev.push({ t: 'turn', n: run.combat.turn });
+    ev.push({ t: 'turn', n: run.combat.turn, first: !!first });
     return ev;
   }
 
@@ -251,8 +276,19 @@
     const hadDmg = hasOp(card, 'dmg');
     if (run.charge > 0 && hadDmg) { run.charge = 0; ev.push({ t: 'log', text: '장전된 일격 — 피해 ' + chargeMult + '배' }); }
 
+    /* 유물: 타락한 주사위 · 전쟁의 북 */
+    const mods = { mult: 1, dmg: 0 };
+    if (hasRelic(run, 'taintedDie') && hadDmg && run.rng.chance(0.12)) {
+      mods.mult = 1.5; relicEv(ev, 'taintedDie', '도박 성공 — 피해 ×1.5');
+    }
+    if (hasRelic(run, 'warDrum') && hadDmg && !(run.relicFlags && run.relicFlags.warDrum)) {
+      run.relicFlags = run.relicFlags || {}; run.relicFlags.warDrum = true;
+      mods.dmg = 4; relicEv(ev, 'warDrum', '첫 공격 피해 +4');
+    }
+
     for (let r = 0; r < repeats; r++) {
-      executeOps(run, card, target, chargeMult, ev, r);
+      executeOps(run, card, target, chargeMult, ev, r, mods);
+      if (run.hp <= 0) break;
     }
 
     // 처치 시 마나
@@ -293,7 +329,7 @@
     return ops;
   }
 
-  function executeOps(run, card, target, chargeMult, ev, rep) {
+  function executeOps(run, card, target, chargeMult, ev, rep, mods) {
     if (!run.combat) return;
     const ops = buildOps(card);
     const m = card.m || {};
@@ -301,21 +337,30 @@
     let usedCharge = false;
     for (const o of ops) {
       if (o.op === 'dmg') {
-        const mult = usedCharge ? 1 : chargeMult;
+        const mult = (usedCharge ? 1 : chargeMult) * ((mods && mods.mult) || 1);
         if (chargeMult > 1) usedCharge = true;
         const targets = o.all ? aliveEnemies(run) : (target && target.hp > 0 ? [target] : aliveEnemies(run).slice(0, 1));
         const hits = o.hits || 1;
         for (const tgt of targets) {
           for (let h = 0; h < hits; h++) {
             if (tgt.hp <= 0) break;
-            let base = o.v;
+            let base = o.v + ((mods && mods.dmg) || 0);
             if (o.resScale) base += run.st.res * o.resScale;
             if (o.markedBonus && tgt.st.mark > 0) base *= 2;
             const info = calcDamage(run, card, base, tgt, mult, cor);
             const dmg = applyEnemyDamage(run, tgt, info.dmg, o.pierce || cor.indexOf('pierce') >= 0);
             run.stats.damage += dmg;
-            ev.push({ t: 'dmg', side: 'foe', idx: run.combat.enemies.indexOf(tgt), v: dmg, crit: info.crit, pierce: o.pierce });
+            ev.push({ t: 'dmg', side: 'foe', idx: run.combat.enemies.indexOf(tgt), v: dmg, crit: info.crit, pierce: o.pierce, raw: info.dmg, cardId: card.id });
             if (tgt.hp <= 0) { ev.push({ t: 'kill', idx: run.combat.enemies.indexOf(tgt) }); onKill(run, tgt, ev); }
+            // 적의 가시 — 공격할 때마다 반격
+            if (tgt.st.thorns > 0 && tgt.hp > 0) {
+              let th = tgt.st.thorns;
+              const blocked = Math.min(run.block, th); run.block -= blocked;
+              const real = th - blocked;
+              if (real > 0) { run.hp -= real; run.stats.taken += real; run.pendingBossNoDmg = false; if (run.hp < 0) run.hp = 0; }
+              ev.push({ t: 'dmg', side: 'me', v: th, blocked: blocked, real: real, thorns: true });
+              if (run.hp <= 0) { ev.push({ t: 'lose' }); return; }
+            }
           }
         }
       } else if (o.op === 'blk') {
@@ -363,6 +408,10 @@
       t.st[o.key] = (t.st[o.key] || 0) + v;
       ev.push({ t: 'status', side: 'foe', idx: run.combat.enemies.indexOf(t), key: o.key, v: v });
     });
+    /* 유물: 성흔 파편 — 적에게 상태이상을 부여할 때마다 방어 2 */
+    if (list.length && hasRelic(run, 'sigilShard')) {
+      run.block += 2; ev.push({ t: 'blk', side: 'me', v: 2, relic: true }); relicEv(ev, 'sigilShard', '방어 +2');
+    }
   }
 
   function calcDamage(run, card, base, target, mult, cor) {
@@ -374,6 +423,7 @@
       if (run.hp <= run.maxHp * 0.5) dmg *= 1.35;
       dmg += Math.min(6, target.st.bleed || 0);
     }
+    if (hasRelic(run, 'emberHeart') && run.hp <= run.maxHp * 0.5) dmg *= 1.15;
     if (mult > 1) dmg *= mult;
     cor = cor || [];
     if (cor.indexOf('dmgDouble') >= 0) dmg *= 2;
@@ -402,6 +452,15 @@
   function onKill(run, e, ev) {
     run.stats.kills++;
     if (e.tier === 'elite') run.stats.elites++;
+    /* 유물: 피의 성배 · 고대의 해골 */
+    if (hasRelic(run, 'bloodChalice')) {
+      const before = run.hp; run.hp = Math.min(run.maxHp, run.hp + 3);
+      if (run.hp > before) ev.push({ t: 'heal', side: 'me', v: run.hp - before, relic: true });
+      relicEv(ev, 'bloodChalice', '처치 — 체력 +' + (run.hp - before));
+    }
+    if (hasRelic(run, 'ancientSkull')) {
+      run.energy += 1; ev.push({ t: 'energy', v: 1, relic: true }); relicEv(ev, 'ancientSkull', '처치 — 에너지 +1');
+    }
   }
 
   function checkCombatEnd(run, ev) {
@@ -433,6 +492,7 @@
       if (run.hp <= 0) { run.hp = 0; c.over = true; c.result = 'lose'; ev.push({ t: 'lose' }); return { ev: ev }; }
     }
     if (run.st.weak > 0) run.st.weak -= 1;
+    if (run.st.curse > 0) run.st.curse -= 1;
 
     ev.push({ t: 'enemyPhase' });
     for (let i = 0; i < c.enemies.length; i++) {
@@ -446,31 +506,40 @@
       }
       const pat = e.phase2Active ? e.phase2.pattern : e.pattern;
       const it = pat[e.pi % pat.length];
-      ev.push({ t: 'intentAct', idx: i, kind: it.text || '' });
+      ev.push({ t: 'intentAct', idx: i, kind: it.text || '', atk: !!it.atk, pierce: !!(it.atk && it.atk.pierce) });
 
       if (it.blk) { e.block += it.blk; ev.push({ t: 'blk', side: 'foe', idx: i, v: it.blk }); }
-      if (it.stSelf) { e.st[it.stSelf.key] += it.stSelf.v; ev.push({ t: 'status', side: 'foe', idx: i, key: it.stSelf.key, v: it.stSelf.v }); }
-      if (it.stFoe) {
-        run.st[it.stFoe.key] = (run.st[it.stFoe.key] || 0) + it.stFoe.v;
-        ev.push({ t: 'status', side: 'me', key: it.stFoe.key, v: it.stFoe.v });
+      for (const s of toArr(it.stSelf)) { e.st[s.key] = (e.st[s.key] || 0) + s.v; ev.push({ t: 'status', side: 'foe', idx: i, key: s.key, v: s.v }); }
+      for (const s of toArr(it.stFoe)) {
+        run.st[s.key] = (run.st[s.key] || 0) + s.v;
+        ev.push({ t: 'status', side: 'me', key: s.key, v: s.v });
       }
       if (it.atk) {
         const hits = it.atk.hits || 1;
+        const pierce = !!it.atk.pierce;
         for (let h = 0; h < hits; h++) {
           let dmg = (it.atk.v + e.st.str) * (e.dmgScale || 1);
           if (e.st.weak > 0) dmg *= 0.75;
+          if (run.st.curse > 0) dmg *= 1.25;
           dmg = Math.max(1, Math.round(dmg));
-          const blocked = Math.min(run.block, dmg);
-          run.block -= blocked;
+          const blocked = pierce ? 0 : Math.min(run.block, dmg);
+          if (!pierce) run.block -= blocked;
           const real = dmg - blocked;
           if (real > 0) run.pendingBossNoDmg = false;
           run.hp -= real;
           run.stats.taken += real;
-          ev.push({ t: 'dmg', side: 'me', idx: i, v: dmg, blocked: blocked, real: real });
+          ev.push({ t: 'dmg', side: 'me', idx: i, v: dmg, blocked: blocked, real: real, pierce: pierce });
           if (run.hp <= 0) {
             run.hp = 0; c.over = true; c.result = 'lose'; ev.push({ t: 'lose' });
             return { ev: ev };
           }
+        }
+        /* 유물: 가시 갑옷 — 적이 공격할 때마다 반격 4 (방어 무시) */
+        if (hasRelic(run, 'thornMail') && e.hp > 0) {
+          e.hp -= 4; run.stats.damage += 4; if (e.hp < 0) e.hp = 0;
+          ev.push({ t: 'dmg', side: 'foe', idx: i, v: 4, relic: true });
+          relicEv(ev, 'thornMail', '가시 반격 4');
+          if (e.hp <= 0) { ev.push({ t: 'kill', idx: i }); onKill(run, e, ev); }
         }
       }
       e.pi++;
@@ -505,25 +574,34 @@
     return { ev: ev };
   }
 
+  function toArr(x) { return !x ? [] : (Array.isArray(x) ? x : [x]); }
+
   /* ───────────── 인텐트 정보 (UI 표시용) ───────────── */
   function intentOf(e) {
     if (!e || e.hp <= 0) return null;
     const pat = e.phase2Active ? e.phase2.pattern : e.pattern;
     const it = pat[e.pi % pat.length];
-    const out = { kind: 'atk', text: it.text || '', atk: 0, hits: 1, blk: 0, stFoe: it.stFoe, stSelf: it.stSelf, danger: 0 };
+    const out = {
+      kind: 'atk', text: it.text || '', atk: 0, rawAtk: 0, hits: 1, blk: 0,
+      pierce: !!(it.atk && it.atk.pierce),
+      stFoe: toArr(it.stFoe), stSelf: toArr(it.stSelf),
+      danger: 0, total: 0
+    };
     if (it.blk) { out.kind = 'blk'; out.blk = it.blk; }
-    if (it.stFoe) out.kind = out.blk ? 'multi' : 'debuff';
-    if (it.stSelf) out.kind = out.blk ? 'multi' : 'buff';
+    if (out.stFoe.length) out.kind = out.blk ? 'multi' : 'debuff';
+    if (out.stSelf.length) out.kind = out.blk ? 'multi' : 'buff';
     if (it.atk) {
-      out.kind = (it.blk || it.stFoe || it.stSelf) ? 'multi' : 'atk';
-      out.atk = Math.max(1, Math.round((it.atk.v + e.st.str) * (e.dmgScale || 1)));
+      out.kind = (it.blk || out.stFoe.length || out.stSelf.length) ? 'multi' : 'atk';
+      let v = (it.atk.v + e.st.str) * (e.dmgScale || 1);
+      if (e.st.weak > 0) v *= 0.75;
+      out.atk = Math.max(1, Math.round(v));
+      out.rawAtk = it.atk.v;
       out.hits = it.atk.hits || 1;
-      out.total = out.atk * o_hits(out);
+      out.total = out.atk * out.hits;
     }
     out.danger = out.total || 0;
     return out;
   }
-  function o_hits(o) { return o.hits || 1; }
 
   function previewIntents(e) {
     const pat = e.phase2Active ? e.phase2.pattern : e.pattern;
@@ -571,16 +649,24 @@
   }
 
   function startReward(run, tier) {
-    let gold, orbs = [], nCards = 3;
-    if (tier === 'elite') { gold = run.rng.range(30, 42); orbs.push(rollOrb(run, 'elite')); if (run.rng.chance(0.5)) orbs.push(rollOrb(run, 'normal')); }
-    else if (tier === 'boss') { gold = run.rng.range(65, 85); orbs.push(rollOrb(run, 'boss')); orbs.push(rollOrb(run, 'elite')); }
+    let gold, orbs = [], nCards = 3, relic = null;
+    if (tier === 'elite') { gold = run.rng.range(30, 42); orbs.push(rollOrb(run, 'elite')); if (run.rng.chance(0.5)) orbs.push(rollOrb(run, 'normal')); relic = randomRelicId(run); }
+    else if (tier === 'boss') { gold = run.rng.range(65, 85); orbs.push(rollOrb(run, 'boss')); orbs.push(rollOrb(run, 'elite')); relic = randomRelicId(run); }
     else { gold = run.rng.range(14, 22) + run.act * 2; if (run.rng.chance(0.45)) orbs.push(rollOrb(run, 'normal')); }
+    if (hasRelic(run, 'greedRing')) gold = Math.round(gold * 1.3);
     run.reward = {
-      tier: tier, gold: gold, orbs: orbs, cards: rollCardReward(run, nCards),
-      goldTaken: false, orbTaken: orbs.map(() => false), cardTaken: false, done: false
+      tier: tier, gold: gold, orbs: orbs, cards: rollCardReward(run, nCards), relic: relic,
+      goldTaken: false, orbTaken: orbs.map(() => false), cardTaken: false, relicTaken: false, done: false
     };
     run.gold += gold; run.reward.goldTaken = true;
     run.phase = 'reward';
+  }
+
+  function takeRewardRelic(run) {
+    if (!run.reward || !run.reward.relic || run.reward.relicTaken) return null;
+    const def = grantRelic(run, run.reward.relic);
+    run.reward.relicTaken = true;
+    return def;
   }
 
   function takeRewardCard(run, idx) {
@@ -729,19 +815,30 @@
     const cards = rollCardReward(run, 3);
     const price = (id) => {
       const r = DB.cards[id].rarity;
-      return (r === 'rare' ? 105 : r === 'uncommon' ? 68 : 42) + run.rng.range(-6, 6);
+      return squeezeMoney(run, (r === 'rare' ? 105 : r === 'uncommon' ? 68 : 42) + run.rng.range(-6, 6));
     };
-    const orbPrice = 62 + run.rng.range(-6, 6);
+    const orbPrice = squeezeMoney(run, 62 + run.rng.range(-6, 6));
+    const relicId = randomRelicId(run);
     run.shop = {
       cards: cards.map((id) => ({ id: id, price: price(id), sold: false })),
       orbs: [
         { type: run.rng.pick(['evolution', 'amplify', 'transmute']), price: orbPrice, sold: false },
         { type: 'corrupt', price: orbPrice + 30, sold: false }
       ],
-      remove: { price: 65, sold: false },
+      relic: relicId ? { id: relicId, price: squeezeMoney(run, 88 + run.rng.range(-8, 10)), sold: false } : null,
+      remove: { price: squeezeMoney(run, 65), sold: false },
       phase: 'shop'
     };
     run.phase = 'shop';
+  }
+
+  function shopBuyRelic(run) {
+    const it = run.shop && run.shop.relic;
+    if (!it || it.sold) return { ok: false, reason: '품절' };
+    if (run.gold < it.price) return { ok: false, reason: '골드 부족' };
+    run.gold -= it.price; it.sold = true;
+    const def = grantRelic(run, it.id);
+    return { ok: true, relic: def };
   }
 
   function shopBuyCard(run, i) {
@@ -765,8 +862,9 @@
     if (i < 0) return { ok: false, reason: '카드 없음' };
     if (!free) {
       if (run.shop && run.shop.remove.sold) return { ok: false, reason: '이미 사용' };
-      if (run.gold < 65) return { ok: false, reason: '골드 부족' };
-      run.gold -= 65; run.shop.remove.sold = true;
+      const price = run.shop ? run.shop.remove.price : 65;
+      if (run.gold < price) return { ok: false, reason: '골드 부족' };
+      run.gold -= price; run.shop.remove.sold = true;
     }
     const [c] = run.deck.splice(i, 1);
     return { ok: true, card: c };
@@ -794,6 +892,14 @@
       else if (k === 'maxHp') { run.maxHp += parseInt(v, 10); run.hp += parseInt(v, 10); out.lines.push('최대 체력 +' + v); }
       else if (k === 'gold') { const d = parseInt(v, 10); run.gold = Math.max(0, run.gold + d); out.lines.push((d > 0 ? '골드 +' : '골드 ') + d); }
       else if (k === 'orb') { run.orbs.push({ type: v, uid: 'o' + (UID++) }); out.orbs.push(v); out.lines.push(DB.orbs[v].name + ' 획득'); }
+      else if (k === 'relic') {
+        const rid = (v && DB.relics[v]) ? v : randomRelicId(run);
+        if (rid) {
+          const def = grantRelic(run, rid);
+          out.relics = out.relics || []; out.relics.push(rid);
+          out.lines.push('유물 획득: ' + (def ? def.name : DB.relics[rid].name));
+        } else { run.gold += 30; out.lines.push('유물 대신 골드 +30'); }
+      }
       else if (k === 'removeRandom') {
         if (run.deck.length > 3) {
           const i = run.rng.int(run.deck.length);
@@ -848,6 +954,12 @@
     const wasBoss = tier === 'boss';
     const noDmg = run.pendingBossNoDmg;
     const ev = [];
+    /* 유물: 재생의 성물 — 전투 승리 시 최대 체력의 8% 회복 */
+    if (hasRelic(run, 'regenIdol')) {
+      const before = run.hp; run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.08));
+      if (run.hp > before) ev.push({ t: 'heal', side: 'me', v: run.hp - before, relic: true });
+      relicEv(ev, 'regenIdol', '전투 승리 — 체력 +' + (run.hp - before));
+    }
     if (wasBoss) {
       run.stats.bosses++;
       if (run.map.act === 1) run.earned.push('boss1');
@@ -929,11 +1041,12 @@
     RNG, createRun, genActMap, startCombat, playCard, endTurn, drawCards,
     cardCost, cardPower, cardSignature, describe: DB.describe,
     playable, needsTarget, aliveEnemies, intentOf, previewIntents,
-    startReward, takeRewardCard, takeRewardOrb, skipReward, closeReward,
+    startReward, takeRewardCard, takeRewardOrb, takeRewardRelic, skipReward, closeReward,
     craft, evolutionOptions, makeCard, cloneCard, findCard,
-    startRest, restHeal, restForge, startShop, shopBuyCard, shopBuyOrb, removeCard,
+    startRest, restHeal, restForge, startShop, shopBuyCard, shopBuyOrb, shopBuyRelic, removeCard,
     startEvent, eventChoice, chooseNode, advanceRow, finishCombat, topCards,
     nextAct, endlessStep, winRun, currentNode,
+    hasRelic, grantRelic, randomRelicId,
     buildOps, blankStatus, isAttack
   };
 })(typeof window !== 'undefined' ? window : globalThis);

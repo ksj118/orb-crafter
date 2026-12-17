@@ -72,6 +72,9 @@
         if (run.charge > 1) d *= run.charge;
         dmgOut += d;
         s += d;
+        // 가시 달린 적을 치면 내가 다친다
+        const tgts = o.all ? a : a.slice(0, 1);
+        tgts.forEach((t) => { if (t.st.thorns > 0) s -= t.st.thorns * (o.hits || 1) * 1.15; });
       } else if (o.op === 'blk') {
         const v = Math.max(0, o.v);
         const lethal = threat >= run.hp;
@@ -245,7 +248,8 @@
   /* 보상 선택 */
   function takeRewards(run, rng, smart) {
     if (!run.reward) return;
-    // 오브는 전부 획득
+    // 유물 · 오브는 전부 획득
+    if (run.reward.relic && !run.reward.relicTaken) E.takeRewardRelic(run);
     for (let i = 0; i < run.reward.orbs.length; i++) E.takeRewardOrb(run, i);
     if (smart) {
       let best = -1, bestV = 0;
@@ -280,7 +284,9 @@
     if (!smart) {
       E.shopBuyCard(run, rng.int(run.shop.cards.length));
       E.shopBuyOrb(run, rng.int(run.shop.orbs.length));
+      if (run.shop.relic && !run.shop.relic.sold && rng.chance(0.5)) E.shopBuyRelic(run);
     } else {
+      if (run.shop.relic && !run.shop.relic.sold && run.gold >= run.shop.relic.price) E.shopBuyRelic(run);
       if (run.gold >= 100) E.shopBuyOrb(run, 1);
       if (run.gold >= 75) E.shopBuyOrb(run, 0);
       const cheapest = run.deck.filter((c) => DB.cards[c.id].rarity === 'basic');
@@ -303,6 +309,7 @@
       evt.choices.forEach((ch, i) => {
         let s = 0;
         const eff = ch.effect || '';
+        if (eff.indexOf('relic') >= 0) s += 13;
         if (eff.indexOf('orb:corrupt') >= 0) s += 14;
         if (eff.indexOf('orb:') >= 0) s += 9;
         if (eff.indexOf('hpPct:-') >= 0) s -= 18 * (1 - run.hp / run.maxHp) + 6;
@@ -395,6 +402,8 @@
       corrupts: run._corrupts || 0,
       jackpots: run._jpot || 0,
       crafted: run.crafted,
+      relics: (run.relics || []).slice(),
+      relicCount: (run.relics || []).length,
       deathTier: deathTier, deathAct: deathAct, deathEnemies: deathEnemies,
       stats: run.stats
     };

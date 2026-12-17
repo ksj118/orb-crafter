@@ -77,7 +77,7 @@ else
   [ -n "$GIT_NAME" ] || GIT_NAME="ksj118"
   [ -n "$GIT_MAIL" ] || GIT_MAIL="ksj118@users.noreply.github.com"
   git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" \
-      commit -q -m "오브 크래프터 v1.0 — 풀 아트 · 사운드 · 출시판"
+      commit -q -m "오브 크래프터 v2.0 — 게임성·타격감·유물 대개편"
   say "커밋 완료: $(git log -1 --oneline)"
 fi
 

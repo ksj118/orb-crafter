@@ -162,6 +162,10 @@
       burst({ fc: 700, fc1: 120, dur: 1.0, peak: 0.1, filter: 'lowpass' });
     },
     coin: () => { tone({ type: 'square', f0: 1180, dur: 0.07, peak: 0.08, filter: 'bandpass', fc: 1800, q: 2 }); tone({ type: 'square', f0: 1760, dur: 0.09, peak: 0.06, delay: 0.05 }); },
+    relic: () => { [784, 988, 1318].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.22, peak: 0.055, delay: i * 0.05 })); burst({ fc: 5200, fc1: 2400, dur: 0.18, peak: 0.05, q: 1.2 }); },
+    relicGet: () => { [523, 659, 784, 1046, 1318].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.42, peak: 0.09, delay: i * 0.075 })); burst({ fc: 6400, fc1: 2800, dur: 0.9, peak: 0.06, q: 0.7, delay: 0.15 }); },
+    shatter: () => { burst({ fc: 4200, fc1: 500, dur: 0.34, peak: 0.22, q: 0.6 }); tone({ type: 'sawtooth', f0: 520, f1: 70, dur: 0.3, peak: 0.1, filter: 'lowpass', fc: 1600 }); },
+    whoosh: () => { burst({ fc: 500, fc1: 2600, dur: 0.2, peak: 0.1, filter: 'bandpass', fc: 1800, q: 1.2 }); },
     boss: () => {
       tone({ type: 'sawtooth', f0: 58, f1: 42, dur: 1.6, peak: 0.24, filter: 'lowpass', fc: 420 });
       [110, 165, 220].forEach((f) => tone({ type: 'sine', f0: f, dur: 1.5, peak: 0.08, delay: 0.1 }));

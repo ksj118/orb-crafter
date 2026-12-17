@@ -18,7 +18,7 @@
     star: {
       id: 'star', name: '성좌 태세', job: '술사', sig: 'star',
       color: '#8b7bff', glow: '#b3a8ff',
-      hp: 70, energy: 3,
+      hp: 76, energy: 3,
       tagline: '별의 공명으로 주문을 두 번 발동한다',
       desc: '매 턴 시작 시 공명 +1 (최대 3). 공명 1을 소모해 낸 카드는 효과가 1회 더 발동된다.',
       passive: '성운',
@@ -156,44 +156,45 @@
   };
 
   /* ───────────────────────── 적 ─────────────────────────
-   * intent: { atk:{v,hits}, blk, stSelf:{key,v}, stFoe:{key,v}, text, special }
+   * intent: { atk:{v,hits,pierce}, blk, stSelf:{key,v}|[{key,v}], stFoe:{key,v}|[{key,v}], text }
+   *  pierce: true → 방어도 무시 / thorns: 공격으로 칠 때마다 공격자 피해 / curse: 받는 피해 +25%
    */
   const enemies = {
-    /* 1층 — 부패한 성벽 */
-    ghoulDog: { name: '부패한 사냥개', sig: 'claw', hp: [24, 28], tier: 'normal',
-      pattern: [{ atk: { v: 7 } }, { atk: { v: 5, hits: 2 } }, { atk: { v: 9 } }] },
-    marauder: { name: '성벽 약탈자', sig: 'axe', hp: [32, 37], tier: 'normal',
-      pattern: [{ atk: { v: 10 } }, { blk: 8 }, { atk: { v: 12 } }] },
-    shadowPriest: { name: '그림자 사도', sig: 'candle', hp: [28, 32], tier: 'normal',
-      pattern: [{ stFoe: { key: 'weak', v: 2 } }, { atk: { v: 9 } }, { atk: { v: 6 }, stFoe: { key: 'weak', v: 1 } }] },
-    ashWraith: { name: '잿빛 망령', sig: 'ghost', hp: [22, 26], tier: 'normal',
-      pattern: [{ atk: { v: 6 }, stFoe: { key: 'bleed', v: 2 } }, { atk: { v: 8 } }] },
-    eliteHunter: { name: '머리 사냥꾼', sig: 'skull', hp: [64, 70], tier: 'elite',
-      pattern: [{ atk: { v: 14 } }, { stFoe: { key: 'weak', v: 2 } }, { atk: { v: 5, hits: 3 } }, { atk: { v: 16 } }] },
+    /* 1층 — 부패한 성벽 (v2.0: 매운맛. 1층부터 기믹으로 계산을 강요한다) */
+    ghoulDog: { name: '부패한 사냥개', sig: 'claw', hp: [26, 30], tier: 'normal',
+      pattern: [{ atk: { v: 8 }, text: '물어뜯기' }, { atk: { v: 4, hits: 2 }, stFoe: { key: 'bleed', v: 2 }, text: '핏빛 발톱' }, { atk: { v: 10 }, text: '덮치기' }] },
+    marauder: { name: '성벽 약탈자', sig: 'axe', hp: [34, 40], tier: 'normal',
+      pattern: [{ atk: { v: 11 }, text: '도끼 강타' }, { blk: 9, stSelf: { key: 'thorns', v: 2 }, text: '가시 방패' }, { atk: { v: 13 }, text: '분쇄' }] },
+    shadowPriest: { name: '그림자 사도', sig: 'candle', hp: [30, 34], tier: 'normal',
+      pattern: [{ stFoe: { key: 'weak', v: 2 }, text: '불경한 기도' }, { atk: { v: 10 }, text: '저주 손길' }, { atk: { v: 7 }, stFoe: { key: 'curse', v: 1 }, text: '저주 세례' }] },
+    ashWraith: { name: '잿빛 망령', sig: 'ghost', hp: [24, 28], tier: 'normal',
+      pattern: [{ atk: { v: 7 }, stFoe: { key: 'bleed', v: 2 }, text: '잿빛 손톱' }, { atk: { v: 9, pierce: true }, text: '영혼 관통' }] },
+    eliteHunter: { name: '머리 사냥꾼', sig: 'skull', hp: [78, 86], tier: 'elite',
+      pattern: [{ atk: { v: 15 }, text: '참수' }, { blk: 10, stSelf: { key: 'thorns', v: 3 }, text: '가시 갑주' }, { atk: { v: 5, hits: 3 }, text: '연쇄 베기' }, { atk: { v: 17, pierce: true }, text: '방패 부수기' }] },
 
     /* 2층 — 성좌의 회랑 */
-    starWraith: { name: '별빛 망령', sig: 'eye', hp: [40, 45], tier: 'normal',
-      pattern: [{ atk: { v: 12 } }, { blk: 10, atk: { v: 6 } }, { atk: { v: 9, hits: 2 } }] },
+    starWraith: { name: '별빛 망령', sig: 'eye', hp: [42, 46], tier: 'normal',
+      pattern: [{ atk: { v: 12 }, text: '별빛 낙하' }, { blk: 10, stFoe: { key: 'curse', v: 1 }, text: '성좌의 속삭임' }, { atk: { v: 9, hits: 2 }, text: '쌍성' }] },
     abyssFeeder: { name: '심연 포식자', sig: 'tentacle', hp: [46, 52], tier: 'normal',
-      pattern: [{ stFoe: { key: 'bleed', v: 3 } }, { atk: { v: 15 } }, { atk: { v: 8 }, stFoe: { key: 'weak', v: 1 } }] },
-    crystalGolem: { name: '수정 골렘', sig: 'crystal', hp: [54, 60], tier: 'normal',
-      pattern: [{ blk: 14 }, { atk: { v: 17 } }, { atk: { v: 7, hits: 2 } }] },
-    twinEnd: { name: '쌍둥이 종결자', sig: 'crossed', hp: [84, 92], tier: 'elite',
-      pattern: [{ atk: { v: 5, hits: 4 } }, { stSelf: { key: 'str', v: 3 } }, { atk: { v: 18 } }, { blk: 12, atk: { v: 9 } }] },
+      pattern: [{ stFoe: { key: 'bleed', v: 3 }, text: '핏빛 촉수' }, { atk: { v: 16, pierce: true }, text: '심연의 이빨' }, { atk: { v: 9 }, stFoe: { key: 'weak', v: 2 }, text: '공허의 숨결' }] },
+    crystalGolem: { name: '수정 골렘', sig: 'crystal', hp: [56, 62], tier: 'normal',
+      pattern: [{ blk: 14, stSelf: { key: 'thorns', v: 3 }, text: '수정 갑주' }, { atk: { v: 18 }, text: '암석 주먹' }, { atk: { v: 8, hits: 2 }, text: '파편 세례' }] },
+    twinEnd: { name: '쌍둥이 종결자', sig: 'crossed', hp: [88, 96], tier: 'elite',
+      pattern: [{ atk: { v: 5, hits: 4 }, text: '교차 베기' }, { blk: 8, stSelf: { key: 'str', v: 3 }, text: '쌍둥이 각성' }, { atk: { v: 19, pierce: true }, text: '쌍검 관통' }, { blk: 12, atk: { v: 10 }, text: '방패 돌격' }] },
 
     /* 3층 — 심연 */
-    fallenKnight: { name: '타락 성기사', sig: 'shield', hp: [58, 64], tier: 'normal',
-      pattern: [{ atk: { v: 16 } }, { blk: 12 }, { atk: { v: 20 } }, { stSelf: { key: 'str', v: 2 } }] },
-    voidEye: { name: '공허의 눈', sig: 'eye', hp: [50, 56], tier: 'normal',
-      pattern: [{ stFoe: { key: 'weak', v: 3 } }, { atk: { v: 13, hits: 2 } }, { atk: { v: 9 }, stFoe: { key: 'bleed', v: 3 } }] },
-    abyssHound: { name: '심연 사냥개', sig: 'paw', hp: [44, 50], tier: 'normal',
-      pattern: [{ atk: { v: 8, hits: 2 } }, { atk: { v: 22 } }, { blk: 10 }] },
-    eliteJudge: { name: '무결의 집행자', sig: 'scales', hp: [98, 108], tier: 'elite',
-      pattern: [{ atk: { v: 26 } }, { blk: 18 }, { atk: { v: 6, hits: 3 } }, { stSelf: { key: 'str', v: 4 } }] },
+    fallenKnight: { name: '타락 성기사', sig: 'shield', hp: [60, 66], tier: 'normal',
+      pattern: [{ atk: { v: 17 }, text: '타락 검격' }, { blk: 12, stSelf: { key: 'thorns', v: 4 }, text: '저주받은 갑주' }, { atk: { v: 21, pierce: true }, text: '성기사 돌진' }, { stSelf: { key: 'str', v: 2 }, text: '타락의 맹세' }] },
+    voidEye: { name: '공허의 눈', sig: 'eye', hp: [52, 58], tier: 'normal',
+      pattern: [{ stFoe: [{ key: 'weak', v: 2 }, { key: 'curse', v: 2 }], text: '공허의 시선' }, { atk: { v: 13, hits: 2 }, text: '공허 광선' }, { atk: { v: 10 }, stFoe: { key: 'bleed', v: 3 }, text: '핏빛 눈물' }] },
+    abyssHound: { name: '심연 사냥개', sig: 'paw', hp: [46, 52], tier: 'normal',
+      pattern: [{ atk: { v: 8, hits: 2 }, text: '연속 물기' }, { atk: { v: 23, pierce: true }, text: '심연 도약' }, { blk: 10, text: '그림자 엄폐' }] },
+    eliteJudge: { name: '무결의 집행자', sig: 'scales', hp: [100, 110], tier: 'elite',
+      pattern: [{ atk: { v: 27, pierce: true }, text: '무결의 심판' }, { blk: 18, stSelf: { key: 'thorns', v: 4 }, text: '결계 전개' }, { atk: { v: 6, hits: 4 }, text: '연속 처형' }, { blk: 10, stSelf: { key: 'str', v: 4 }, text: '집행 선언' }] },
 
     /* 무한 심연 전용 */
     abyssEcho: { name: '심연의 메아리', sig: 'spiral', hp: [60, 70], tier: 'normal',
-      pattern: [{ atk: { v: 12, hits: 2 } }, { stFoe: { key: 'weak', v: 2 } }, { atk: { v: 24 } }] }
+      pattern: [{ atk: { v: 12, hits: 2 }, text: '메아리 연타' }, { stFoe: [{ key: 'weak', v: 2 }, { key: 'curse', v: 1 }], text: '심연의 속삭임' }, { atk: { v: 25, pierce: true }, text: '심연의 외침' }] }
   };
 
   /* ───────────────────────── 보스 ─────────────────────────
@@ -207,12 +208,12 @@
         { atk: { v: 13 }, text: '강타' },
         { blk: 10, stFoe: { key: 'weak', v: 2 }, text: '성벽 수비' },
         { atk: { v: 5, hits: 3 }, text: '연격' },
-        { atk: { v: 22 }, text: '성흔 폭발' }
+        { atk: { v: 22, pierce: true }, text: '성흔 폭발' }
       ],
       phase2: { hpPct: 0.5, pattern: [
         { atk: { v: 5, hits: 3 }, text: '광란 연격' },
-        { atk: { v: 26 }, text: '성흔 폭발' },
-        { blk: 14, stSelf: { key: 'str', v: 3 }, text: '각성' },
+        { atk: { v: 26, pierce: true }, text: '성흔 폭발' },
+        { blk: 14, stSelf: [{ key: 'str', v: 3 }, { key: 'thorns', v: 3 }], text: '각성' },
         { atk: { v: 15 }, text: '강타' }
       ], text: '성흔이 타오른다 — 포효' }
     },
@@ -220,16 +221,16 @@
       name: '침묵의 성좌', title: 'ACT 2 — 성좌의 회랑', sig: 'constellation', hp: [210, 210], tier: 'boss',
       desc: '별을 삼킨 술사. 공명을 흡수하고, 매 주기마다 유성을 떨어뜨린다.',
       pattern: [
-        { atk: { v: 11 }, stFoe: { key: 'weak', v: 2 }, text: '별의 속삭임' },
-        { blk: 16, text: '성좌의 방벽' },
+        { atk: { v: 11 }, stFoe: [{ key: 'weak', v: 2 }, { key: 'curse', v: 1 }], text: '별의 속삭임' },
+        { blk: 16, stSelf: { key: 'thorns', v: 3 }, text: '성좌의 방벽' },
         { atk: { v: 6, hits: 3 }, text: '유성 소나기' },
-        { atk: { v: 26 }, text: '낙하하는 별' }
+        { atk: { v: 26, pierce: true }, text: '낙하하는 별' }
       ],
       phase2: { hpPct: 0.5, pattern: [
-        { atk: { v: 30 }, text: '궤도 붕괴' },
-        { blk: 12, stSelf: { key: 'str', v: 4 }, text: '성좌 각성' },
+        { atk: { v: 30, pierce: true }, text: '궤도 붕괴' },
+        { blk: 12, stSelf: [{ key: 'str', v: 4 }, { key: 'thorns', v: 4 }], text: '성좌 각성' },
         { atk: { v: 8, hits: 3 }, text: '성진' },
-        { atk: { v: 18 }, stFoe: { key: 'weak', v: 2 }, text: '침묵' }
+        { atk: { v: 18 }, stFoe: [{ key: 'weak', v: 2 }, { key: 'curse', v: 1 }], text: '침묵' }
       ], text: '회랑이 뒤집힌다 — 성좌 강림' }
     },
     abyssLord: {
@@ -237,15 +238,15 @@
       desc: '모든 오브의 근원. 세 번의 예고 뒤 완전한 심연이 열린다.',
       pattern: [
         { atk: { v: 16 }, text: '심연의 손아귀' },
-        { stFoe: { key: 'bleed', v: 4 }, stSelf: { key: 'str', v: 2 }, text: '부패의 예고' },
-        { blk: 20, text: '심연의 껍질' },
-        { atk: { v: 36 }, text: '심연 개방' }
+        { stFoe: [{ key: 'bleed', v: 4 }, { key: 'curse', v: 2 }], stSelf: { key: 'str', v: 2 }, text: '부패의 예고' },
+        { blk: 20, stSelf: { key: 'thorns', v: 4 }, text: '심연의 껍질' },
+        { atk: { v: 36, pierce: true }, text: '심연 개방' }
       ],
       phase2: { hpPct: 0.55, pattern: [
         { atk: { v: 7, hits: 3 }, text: '촉수 난타' },
-        { atk: { v: 40 }, text: '심연 개방' },
-        { stSelf: { key: 'str', v: 5 }, blk: 16, text: '군주 강림' },
-        { atk: { v: 20 }, stFoe: { key: 'weak', v: 2 }, text: '절망' }
+        { atk: { v: 40, pierce: true }, text: '심연 개방' },
+        { stSelf: [{ key: 'str', v: 5 }, { key: 'thorns', v: 4 }], blk: 16, text: '군주 강림' },
+        { atk: { v: 20 }, stFoe: [{ key: 'weak', v: 2 }, { key: 'curse', v: 1 }], text: '절망' }
       ], text: '심연이 열린다 — 제2형태' }
     }
   };
@@ -256,13 +257,45 @@
     { act: 3, name: '심연의 바닥', boss: 'abyssLord', pool: ['fallenKnight', 'voidEye', 'abyssHound'], elite: 'eliteJudge' }
   ];
 
+  /* ───────────────────────── 유물 (Relic) — v2.0 ─────────────────────────
+   * 정예·보스·이벤트·상점에서 획득. 상단 HUD에 상시 표시되고, 발동하면 반짝인다.
+   */
+  const relics = {
+    bloodChalice: { id: 'bloodChalice', name: '피의 성배', sig: 'chalice', hue: 345, tier: 'common',
+      desc: '적을 처치할 때마다 체력 3 회복' },
+    crackedHourglass: { id: 'crackedHourglass', name: '균열의 모래시계', sig: 'hourglass', hue: 42, tier: 'rare',
+      desc: '매 3턴째 턴 시작 시 에너지 +1' },
+    taintedDie: { id: 'taintedDie', name: '타락한 주사위', sig: 'dice', hue: 280, tier: 'rare',
+      desc: '카드를 낼 때 12% 확률로 도박 성공 — 그 카드의 피해 +50%' },
+    thornMail: { id: 'thornMail', name: '가시 갑옷', sig: 'thorns', hue: 12, tier: 'uncommon',
+      desc: '적이 공격할 때마다 그 적에게 피해 4 (방어 무시)' },
+    manaCore: { id: 'manaCore', name: '마력 핵', sig: 'core', hue: 205, tier: 'uncommon',
+      desc: '전투 첫 턴 시작 시 에너지 +1' },
+    emberHeart: { id: 'emberHeart', name: '불타는 심장', sig: 'heart', hue: 18, tier: 'uncommon',
+      desc: '체력 50% 이하일 때 주는 피해 +15%' },
+    sigilShard: { id: 'sigilShard', name: '성흔 파편', sig: 'shard', hue: 265, tier: 'common',
+      desc: '적에게 상태이상을 부여할 때마다 방어 2 획득' },
+    greedRing: { id: 'greedRing', name: '탐욕의 반지', sig: 'ring', hue: 48, tier: 'common',
+      desc: '골드 획득 +30% · 상점 가격 15% 할인' },
+    ancientSkull: { id: 'ancientSkull', name: '고대의 해골', sig: 'skull', hue: 95, tier: 'rare',
+      desc: '적을 처치할 때마다 에너지 +1' },
+    warDrum: { id: 'warDrum', name: '전쟁의 북', sig: 'drum', hue: 355, tier: 'uncommon',
+      desc: '매 턴 첫 공격 카드의 피해 +4' },
+    wardenSeal: { id: 'wardenSeal', name: '수호자의 인장', sig: 'seal', hue: 195, tier: 'uncommon',
+      desc: '매 턴 시작 시 방어 4 획득' },
+    regenIdol: { id: 'regenIdol', name: '재생의 성물', sig: 'idol', hue: 140, tier: 'common',
+      desc: '전투 승리 시 최대 체력의 8% 회복' }
+  };
+  const RELIC_IDS = Object.keys(relics);
+
   /* ───────────────────────── 이벤트 ───────────────────────── */
   const events = [
     {
       id: 'altar', title: '피의 제단', text: '메마른 제단 위에 오브가 맥동한다. 받으려면 피를 바쳐야 한다.',
       choices: [
-        { label: '피를 바친다 (체력 12% 상실)', effect: 'hpPct:-0.12;orb:corrupt' },
-        { label: '진화의 오브를 챙긴다 (체력 6% 상실)', effect: 'hpPct:-0.06;orb:evolution' },
+        { label: '피를 바친다 (체력 12% 상실, 타락의 오브)', effect: 'hpPct:-0.12;orb:corrupt' },
+        { label: '제단의 성물을 챙긴다 (체력 8% 상실, 유물)', effect: 'hpPct:-0.08;relic' },
+        { label: '진화의 오브를 챙긴다 (체력 4% 상실)', effect: 'hpPct:-0.04;orb:evolution' },
         { label: '떠난다', effect: 'none' }
       ]
     },
@@ -271,6 +304,7 @@
       choices: [
         { label: '오브를 챙긴다', effect: 'orb:amplify' },
         { label: '무기를 벼린다 (진화의 오브 1개)', effect: 'orb:evolution' },
+        { label: '대장간의 유물을 챙긴다 (골드 25)', effect: 'gold:-25;relic', req: 'gold:25' },
         { label: '골드를 뒤진다 (+35)', effect: 'gold:35' }
       ]
     },
@@ -279,6 +313,7 @@
       choices: [
         { label: '45 골드로 산다', effect: 'gold:-45;orb:transmute', req: 'gold:45' },
         { label: '카드를 넘긴다 (덱에서 1장 제거, 분열의 오브)', effect: 'orb:split;removeRandom' },
+        { label: '상인의 성물을 60골드에 산다 (유물)', effect: 'gold:-60;relic', req: 'gold:60' },
         { label: '거절한다', effect: 'none' }
       ]
     },
@@ -287,7 +322,8 @@
       choices: [
         { label: '카드 1장을 지운다 (체력 8 상실)', effect: 'hp:8;removeRandom' },
         { label: '최대 체력 +10', effect: 'maxHp:10' },
-        { label: '거울을 깬다 (+분열의 오브, 체력 5 상실)', effect: 'hp:5;orb:split' }
+        { label: '거울을 깬다 (분열의 오브, 체력 5 상실)', effect: 'hp:5;orb:split' },
+        { label: '거울 속 성물을 꺼낸다 (체력 10 상실, 유물)', effect: 'hp:10;relic' }
       ]
     },
     {
@@ -295,7 +331,16 @@
       choices: [
         { label: '타락의 오브 2개를 받는다', effect: 'orb:corrupt;orb:corrupt' },
         { label: '치유받는다 (체력 25% 회복)', effect: 'hpPct:0.25' },
-        { label: '축복받는다 (최대 체력 +6, 체력 회복)', effect: 'maxHp:6;hpPct:0.2' }
+        { label: '축복받는다 (최대 체력 +6, 체력 회복)', effect: 'maxHp:6;hpPct:0.2' },
+        { label: '성직자의 유물을 받는다 (체력 6% 상실)', effect: 'hpPct:-0.06;relic' }
+      ]
+    },
+    {
+      id: 'wanderer', title: '성물 행상', text: '등에 낡은 보따리를 진 노인이 성물 하나를 꺼내 든다. "싸게 넘기지."',
+      choices: [
+        { label: '30 골드로 성물을 산다 (유물)', effect: 'gold:-30;relic', req: 'gold:30' },
+        { label: '60 골드로 성물을 산다 (유물)', effect: 'gold:-60;relic', req: 'gold:60' },
+        { label: '그냥 지나친다', effect: 'none' }
       ]
     }
   ];
@@ -345,7 +390,20 @@
     orbEvo: '<path d="M12 2.4l8.4 9.6L12 21.6 3.6 12z"/><path d="M3.6 12h16.8"/>',
     orbAmp: '<path d="M12 2.6v18.8M4.2 6.6l15.6 10.8M19.8 6.6L4.2 17.4"/>',
     orbTrans: '<path d="M12 2.4l5.4 5.4L12 21.6 6.6 7.8z"/><path d="M6.6 7.8h10.8"/>',
-    orbSplit: '<rect x="3" y="7" width="8" height="12.4" rx="1.6"/><rect x="13" y="4.6" width="8" height="12.4" rx="1.6"/>'
+    orbSplit: '<rect x="3" y="7" width="8" height="12.4" rx="1.6"/><rect x="13" y="4.6" width="8" height="12.4" rx="1.6"/>',
+    /* 유물 아이콘 (v2.0) */
+    hourglass: '<path d="M6.4 3h11.2M6.4 21h11.2M7.6 3c0 4.8 4.4 5.6 4.4 9s-4.4 4.2-4.4 9M16.4 3c0 4.8-4.4 5.6-4.4 9s4.4 4.2 4.4 9"/><path d="M9.8 18.4h4.4"/>',
+    dice: '<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="3.4"/><circle cx="8.2" cy="8.2" r="1.1"/><circle cx="15.8" cy="15.8" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="15.8" cy="8.2" r="1.1"/>',
+    thorns: '<path d="M12 3.2l2.6 4.4 4.6-2.1-2.1 4.6 4.4 2.6-4.4 2.6 2.1 4.6-4.6-2.1L12 21.8l-2.6-4.4-4.6 2.1 2.1-4.6L2.5 12.3l4.4-2.6-2.1-4.6 4.6 2.1z"/><circle cx="12" cy="12.3" r="1.8"/>',
+    heart: '<path d="M12 20.6C7 16.6 3.4 13.6 3.4 9.5 3.4 6.9 5.5 4.9 8 4.9c1.6 0 3.1.8 4 2.1.9-1.3 2.4-2.1 4-2.1 2.5 0 4.6 2 4.6 4.6 0 4.1-3.6 7.1-8.6 11.1z"/><path d="M12 9.2c.8 1.4.8 2.6 0 4"/>',
+    shard: '<path d="M12 2.4l3.2 5.8-3.2 3.4-3.2-3.4z"/><path d="M12 12.2l3.2 4.2L12 21.6l-3.2-5.2z"/>',
+    ring: '<circle cx="12" cy="14.4" r="5.8"/><path d="M9.2 7.2L12 3.8l2.8 3.4"/><path d="M9.6 7.2h4.8"/><path d="M12 4v3.2"/>',
+    drum: '<ellipse cx="12" cy="7.6" rx="8" ry="3.4"/><path d="M4 7.6v8.2c0 1.9 3.6 3.4 8 3.4s8-1.5 8-3.4V7.6"/><path d="M4.4 10.2l15.2 5.2M19.6 10.2l-15.2 5.2"/>',
+    seal: '<path d="M12 2.4l7 3v6c0 4.6-3 7.6-7 10.2-4-2.6-7-5.6-7-10.2v-6z"/><path d="M12 7.4l1.6 3.1 3.4.5-2.4 2.3.5 3.3-3.1-1.6-3.1 1.6.5-3.3-2.4-2.3 3.4-.5z"/>',
+    idol: '<path d="M12 2.4l3.6 3.8-1.2 3.2h-4.8L8.4 6.2z"/><path d="M8.8 9.4h6.4l1.6 4.8-1.8 6.6H9L7.2 14.2z"/><path d="M12 12.2v4.6"/><path d="M9.6 20.8h4.8"/>',
+    core: '<circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="3.4"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3"/>',
+    pierce: '<path d="M3.5 12h13.5M11 5.5l6.5 6.5-6.5 6.5"/><path d="M19.5 5.5v13"/>',
+    turn: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 3.5V8h-4.5"/>'
   };
   function sigSvg(key, cls) {
     const d = SIG[key] || SIG.sparkle;
@@ -358,8 +416,12 @@
     mark: { name: '표식', cls: 'mark', desc: '받는 공격 피해 +15%/중첩 · 기갑은 치명타 확률 +25%/중첩' },
     res: { name: '공명', cls: 'res', desc: '카드를 낼 때 1 소모 → 그 카드 효과 1회 추가 발동' },
     weak: { name: '약화', cls: 'weak', desc: '주는 피해 -25%' },
-    str: { name: '힘', cls: 'str', desc: '공격 피해 +중첩' }
+    str: { name: '힘', cls: 'str', desc: '공격 피해 +중첩' },
+    curse: { name: '저주', cls: 'curse', desc: '받는 피해 +25% (턴마다 1 감소)' },
+    thorns: { name: '가시', cls: 'thorns', desc: '공격으로 이 적을 칠 때마다 공격자가 피해를 입는다' }
   };
+  STATUS.block = { name: '방어', cls: 'block', desc: '받는 피해를 막는다. 턴 시작 시 사라진다' };
+  STATUS.pierce = { name: '방어 관통', cls: 'pierce', desc: '방어도를 무시하고 피해를 준다' };
 
   function statusName(k) { return (STATUS[k] || { name: k }).name; }
 
@@ -431,6 +493,9 @@
 
   const HERO_ART = { blood: 'hero_blood', star: 'hero_star', iron: 'hero_iron' };
   const BOSS_ART = { warden: 'boss_warden', constellation: 'boss_constellation', abyssLord: 'boss_abyss' };
+  /* 전투 아레나 배경 (v2.0) — 일반/정예는 성벽 제단, 보스는 붉은 심연 */
+  const ARENA_ART = { normal: 'assets/art/arena_wall.webp', elite: 'assets/art/arena_wall.webp', boss: 'assets/art/arena_abyss.webp' };
+  function arenaArt(tier) { return ARENA_ART[tier] || ARENA_ART.normal; }
   const ENEMY_ART = {
     ghoulDog: 'enemy_hound', marauder: 'enemy_brute', shadowPriest: 'enemy_priest', ashWraith: 'enemy_wraith',
     eliteHunter: 'enemy_hunter', starWraith: 'enemy_wraith', abyssFeeder: 'enemy_hound', crystalGolem: 'enemy_brute',
@@ -497,9 +562,9 @@
   };
 
   root.DB = {
-    SIG, sigSvg, BAL, stances, cards, ampExtras, affixes, boons, curses, orbs, enemies, bosses, actDefs,
+    SIG, sigSvg, BAL, stances, cards, ampExtras, affixes, boons, curses, orbs, relics, RELIC_IDS, enemies, bosses, actDefs,
     events, achievements, STATUS, statusName, describe,
-    CARD_ART, HERO_ART, BOSS_ART, ENEMY_ART, cardArt, heroArt, heroFace, bossArt, artForEnemy,
+    CARD_ART, HERO_ART, BOSS_ART, ENEMY_ART, ARENA_ART, arenaArt, cardArt, heroArt, heroFace, bossArt, artForEnemy,
     weeklySeed, seedCode, parseSeedCode, isoWeekKey
   };
 })(window);
