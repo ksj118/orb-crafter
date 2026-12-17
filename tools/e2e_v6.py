@@ -282,7 +282,7 @@ def pc_suite(p):
 
     print("\n[PC] 타이틀")
     check("타이틀 렌더", pg.evaluate("()=>!!document.querySelector('.logo')"), "")
-    check("버전 v6.1 표기", pg.evaluate("()=>document.querySelector('.ver-line').textContent.includes('v6.1')"))
+    check("버전 v6.2 표기", pg.evaluate("()=>document.querySelector('.ver-line').textContent.includes('v6.2')"))
     shot(pg, "pc_01_title")
 
     print("[PC] 태세 → 출격 편성")
@@ -425,6 +425,10 @@ def pc_suite(p):
     pg.evaluate("()=>{OGB.go('title');}"); pg.wait_for_timeout(500)
 
     print("[PC] 대장간 · 설정")
+    # v6.2 — 진엔딩에서 창고·파편·강화가 초기화되므로, 대장간 검수용 창고를 다시 심는다
+    pg.evaluate("""()=>{const m=OGB.meta(); m.shards=180; m.forge={gold:1,cap:1,hp:1,orb:0,qte:1};
+      m.warehouse.cards=[{uid:'sal1',id:'bulwark',m:{d:3,b:0,cost:0,ex:[],aff:null,cor:[],used:['evolution'],mods:1}}];
+      m.warehouse.relics=['forgeTongs']; m.warehouse.unlocked=8; OGB.saveWarehouse();}""")
     pg.evaluate("()=>OGB.openForge()"); pg.wait_for_timeout(500)
     shards0 = pg.evaluate("()=>OGB.meta().shards")
     cards0 = pg.evaluate("()=>OGB.warehouse().cards.length")
