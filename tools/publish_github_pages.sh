@@ -43,8 +43,12 @@ fi
 
 # ── 1. 배포본 조립 ───────────────────────────────────────────
 say "배포본 조립 → dist/"
+# dist/.git(배포 저장소 이력)은 지우지 않고 잠시 피신시켰다가 되돌린다 — 이력이 끊기면 force push 없이는 못 올린다.
+GITBAK=""
+if [ -d "$DIST/.git" ]; then GITBAK="$(mktemp -d)"; mv "$DIST/.git" "$GITBAK/.git"; fi
 rm -rf "$DIST"
 mkdir -p "$DIST"
+if [ -n "$GITBAK" ] && [ -d "$GITBAK/.git" ]; then mv "$GITBAK/.git" "$DIST/.git"; rm -rf "$GITBAK"; fi
 cp "$ROOT/index.html" "$DIST/"
 cp -r "$ROOT/css" "$ROOT/js" "$ROOT/assets" "$DIST/"
 [ -f "$ROOT/README.md" ] && cp "$ROOT/README.md" "$DIST/"
@@ -77,7 +81,7 @@ else
   [ -n "$GIT_NAME" ] || GIT_NAME="ksj118"
   [ -n "$GIT_MAIL" ] || GIT_MAIL="ksj118@users.noreply.github.com"
   git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" \
-      commit -q -m "오브 크래프터 v2.0 — 게임성·타격감·유물 대개편"
+      commit -q -m "오브 크래프터 v2.1 — 전신 스탠딩·아레나 개편·상용 완성도"
   say "커밋 완료: $(git log -1 --oneline)"
 fi
 

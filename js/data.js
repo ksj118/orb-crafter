@@ -516,8 +516,15 @@
   }
   function cardArt(cardId) { return ART_BASE + 'card_' + (CARD_ART[cardId] || 'orb') + '.webp'; }
   function heroArt(stanceId) { return ART_BASE + (HERO_ART[stanceId] || 'hero_blood') + '.webp'; }
+  /* 전투 아레나용 전신 스탠딩 스프라이트 — 배경이 알파로 뚫린 WebP */
+  function heroSprite(stanceId) { return ART_BASE + (HERO_ART[stanceId] || 'hero_blood') + '_full.webp'; }
   function heroFace(stanceId) { return ART_BASE + (HERO_ART[stanceId] || 'hero_blood') + '_face.webp'; }
   function bossArt(bossId) { return BOSS_ART[bossId] ? ART_BASE + BOSS_ART[bossId] + '.webp' : null; }
+  /* 적/보스 전신 스프라이트 (알파 WebP) */
+  function enemySprite(e) {
+    const p = artForEnemy(e);
+    return p ? p.replace(/\.webp$/, '_full.webp') : null;
+  }
 
   /* ───────────────────────── 주간 시드 · 공유 코드 ───────────────────────── */
   function hash32(s) {
@@ -564,7 +571,7 @@
   root.DB = {
     SIG, sigSvg, BAL, stances, cards, ampExtras, affixes, boons, curses, orbs, relics, RELIC_IDS, enemies, bosses, actDefs,
     events, achievements, STATUS, statusName, describe,
-    CARD_ART, HERO_ART, BOSS_ART, ENEMY_ART, ARENA_ART, arenaArt, cardArt, heroArt, heroFace, bossArt, artForEnemy,
+    CARD_ART, HERO_ART, BOSS_ART, ENEMY_ART, ARENA_ART, arenaArt, cardArt, heroArt, heroSprite, heroFace, bossArt, artForEnemy, enemySprite,
     weeklySeed, seedCode, parseSeedCode, isoWeekKey
   };
 })(window);

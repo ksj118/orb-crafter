@@ -21,7 +21,7 @@
   let ui = {
     screen: 'title', selected: null, targeting: null, armedOrb: -1,
     busy: false, log: [], resolving: false, modalMode: null,
-    pendingSeed: null, pendingLabel: '', hintDone: false, hintTimer: null,
+    pendingSeed: null, pendingLabel: '', hintDone: false, hintTimer: null, hintOpen: false,
     lastCardId: null, lastCardSig: null, lastCardStance: null,
     lastPointer: null, tipTimer: 0, bannerTimer: 0, lastHp: null
   };
@@ -432,6 +432,8 @@
     run = E.createRun(seed, stanceId);
     ui.log = [];
     ui.hintDone = false;
+    ui.hintOpen = false;
+    if (ui.hintTimer) { clearTimeout(ui.hintTimer); ui.hintTimer = null; }
     AU.sfx('click');
     go('map');
     toast(DB.stances[stanceId].name + (seed ? ' — 시드 ' + DB.seedCode(seed) : ' — 오브를 찾아라'), 'good');
@@ -617,6 +619,7 @@
     // 적
     const rowEl = $('#enemyRow');
     rowEl.innerHTML = '';
+    rowEl.dataset.n = String(c.enemies.length);
     c.enemies.forEach((e, i) => {
       const el = document.createElement('div');
       el.className = 'enemy' + (e.hp <= 0 ? ' dead' : ' hittable') + (e.tier === 'elite' ? ' elite' : '') + (e.tier === 'boss' ? ' boss-unit' : '');
@@ -632,7 +635,7 @@
       const idleDur = (3.2 + (i * 0.7) % 1.6).toFixed(2);
       el.innerHTML = (it ? intentHtml(e, it) : '') +
         '<div class="unit-stack"><div class="sprite" style="--idle-delay:' + (i * .45) + 's;--idle-dur:' + idleDur + 's">' +
-        (DB.artForEnemy(e) ? artImg(DB.artForEnemy(e), '') : '') + '<span class="sprite-fb">' + DB.sigSvg(e.sig) + '</span></div><div class="unit-shadow"></div></div>' +
+        (DB.enemySprite(e) ? artImg(DB.enemySprite(e), '') : '') + '<span class="sprite-fb">' + DB.sigSvg(e.sig) + '</span></div><div class="unit-shadow"></div></div>' +
         '<div class="enemy-plate">' +
         '<div class="enemy-name">' + esc(e.name) + (e.tier === 'boss' ? '<span class="tier">BOSS</span>' : e.tier === 'elite' ? '<span class="tier">ELITE</span>' : '') + '</div>' +
         '<div class="hpbar"><i style="width:' + pct + '%"></i><span>' + Math.max(0, e.hp) + ' / ' + e.maxHp + '</span></div>' +
@@ -669,7 +672,7 @@
     });
     if (run.charge > 0) hchips.push('<span class="chip str">장전 ×' + run.charge + '</span>');
     hero.innerHTML = '<div class="unit-stack"><div class="sprite" style="--idle-delay:0s;--idle-dur:3.8s">' +
-      artImg(DB.heroArt(run.stance), '') + '<span class="sprite-fb">' + DB.sigSvg(hst.sig) + '</span></div><div class="unit-shadow"></div></div>' +
+      artImg(DB.heroSprite(run.stance), '') + '<span class="sprite-fb">' + DB.sigSvg(hst.sig) + '</span></div><div class="unit-shadow"></div></div>' +
       '<div class="hero-plate"><div class="hero-name">' + hst.name + '</div><div class="hero-chips">' + hchips.join('') + '</div></div>';
 
     // 손패 — 부채꼴
@@ -678,7 +681,7 @@
     const n = run.hand.length;
     const mid = (n - 1) / 2;
     const mobile = window.innerWidth <= 860;
-    const step = mobile ? 2.4 : Math.min(4.2, 26 / Math.max(1, n));
+    const step = mobile ? 1.6 : Math.min(3.4, 20 / Math.max(1, n));
     run.hand.forEach((card, i) => {
       const el = buildCard(card);
       const playable = E.playable(run, card) && !c.over;
@@ -686,7 +689,7 @@
       if (ui.selected === card.uid) el.classList.add('selected');
       const off = i - mid;
       el.style.setProperty('--rot', (off * step).toFixed(1) + 'deg');
-      el.style.setProperty('--dy', (off * off * (mobile ? 1.2 : 1.5)).toFixed(1) + 'px');
+      el.style.setProperty('--dy', (off * off * (mobile ? .7 : 1.05)).toFixed(1) + 'px');
       el.style.zIndex = String(10 + i);
       el.addEventListener('click', (ev) => { ev.stopPropagation(); onCardClick(i, card); });
       hand.appendChild(el);
@@ -694,21 +697,26 @@
 
     updateBattleHud();
 
-    // 첫 전투 안내
+    // 첫 전투 안내 — 아레나 최상단 얇은 바 · 자동 페이드 · ? 토글로 다시 보기
     const hint = $('#battleHint');
     const isMobile = window.innerWidth <= 860;
-    if (run.stats.fights <= 2 && !ui.hintDone && isMobile) {
-      hint.classList.add('hidden');
-      if (!ui.hintTimer) {
-        ui.hintTimer = setTimeout(() => { ui.hintDone = true; toast('카드를 눌러 사용 · 오브를 끌어 개조'); }, 700);
-      }
-    } else if (run.stats.fights <= 2 && !ui.hintDone) {
+    const hintWanted = !boss && (ui.hintOpen || (!ui.hintDone && run.stats.fights <= 2));
+    if (hintWanted) {
+      hint.innerHTML = isMobile
+        ? '카드를 눌러 사용 · 오브를 카드로 끌어 개조'
+        : '<b>카드</b>를 눌러 사용 · <b>오브를 카드로 끌어</b> 영구 개조 · 적 위의 <b>의도</b>에 마우스를 올려 상세 확인';
       hint.classList.remove('hidden');
-      hint.innerHTML = '<b>카드</b>를 눌러 사용 · <b>오브를 카드로 끌어</b> 영구 개조 · 적 위의 <b>의도</b>에 마우스를 올려 상세 확인';
-      if (!ui.hintTimer) {
-        ui.hintTimer = setTimeout(() => { ui.hintDone = true; const h = $('#battleHint'); if (h) h.classList.add('hidden'); }, 14000);
+      if (!ui.hintOpen && !ui.hintTimer) {
+        ui.hintTimer = setTimeout(() => {
+          ui.hintDone = true;
+          ui.hintTimer = null;
+          const h = $('#battleHint');
+          if (h) h.classList.add('hidden');
+        }, isMobile ? 5200 : 9000);
       }
     } else hint.classList.add('hidden');
+    const hb = $('#btnHint');
+    if (hb) hb.classList.toggle('on', !!(ui.hintOpen && !boss));
 
     $('#btnEndTurn').classList.toggle('pulse', !c.over && run.hand.every((x) => !E.playable(run, x)));
     if (ui.targeting !== null) hint.classList.add('hidden');
@@ -1974,6 +1982,11 @@
   });
   $('#modalClose').addEventListener('click', closeModal);
   $('#overlay').addEventListener('click', (e) => { if (e.target === $('#overlay')) closeModal(); });
+  $('#btnHint').addEventListener('click', () => {
+    ui.hintOpen = !ui.hintOpen;
+    if (ui.hintTimer) { clearTimeout(ui.hintTimer); ui.hintTimer = null; }
+    renderBattle();
+  });
   $('#btnEndTurn').addEventListener('click', endTurn);
   $('#btnSkipReward').addEventListener('click', () => { E.skipReward(run); renderReward(); saveRun(); });
   $('#btnLeaveReward').addEventListener('click', leaveReward);

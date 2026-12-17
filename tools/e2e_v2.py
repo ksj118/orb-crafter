@@ -25,6 +25,7 @@ from playwright.sync_api import sync_playwright
 os.environ["LD_LIBRARY_PATH"] = "/workspace/.libs/root/usr/lib/x86_64-linux-gnu"
 
 ROOT = "/workspace/work/orb_crafter"
+PREFIX = os.environ.get("SHOT_PREFIX", "v4")
 SHOTS = os.path.join(ROOT, "screenshots")
 os.makedirs(SHOTS, exist_ok=True)
 
@@ -41,7 +42,7 @@ def attach(page):
 
 
 def shot(page, name):
-    p = os.path.join(SHOTS, "v3_%s.png" % name)
+    p = os.path.join(SHOTS, "%s_%s.png" % (PREFIX, name))
     page.screenshot(path=p)
     log("  📸", os.path.basename(p))
 
@@ -216,6 +217,12 @@ def pc_flow(b):
     assert screen(pg) == "map"
     report["map_live_edges"] = pg.locator(".map-edge.live").count()
     assert report["map_live_edges"] >= 2, "던전 루트 선이 안 보임"
+    ov = pg.evaluate("""()=>{const t=document.getElementById('toasts').getBoundingClientRect();
+      const m=document.querySelector('.map-head').getBoundingClientRect();
+      const hit = !(t.right<m.left||t.left>m.right||t.bottom<m.top||t.top>m.bottom);
+      return {toast:[t.x|0,t.y|0,t.width|0,t.height|0], head:[m.x|0,m.y|0,m.width|0,m.height|0], overlap:hit};}""")
+    report["map_toast_vs_title"] = ov
+    assert not ov["overlap"], "시드 토스트가 ACT 제목과 겹침: %s" % ov
     shot(pg, "pc_05_map")
 
     # 전투 진입
@@ -226,6 +233,43 @@ def pc_flow(b):
     assert "arena_wall" in bg, "성벽 아레나 배경이 아님: %s" % bg
     check_images(pg, "battle")
     shot(pg, "pc_06_battle")
+
+    # v2.1 검수 — 전신 스프라이트(알파) · 바닥선 정렬 · 안내 바 겹침 없음
+    sp = pg.evaluate("""()=>{
+      const hi=document.querySelector('#hero .sprite img');
+      const f=document.getElementById('battleField').getBoundingClientRect();
+      const row=Array.from(document.querySelectorAll('#enemyRow .enemy')).map(e=>{
+        const im=e.querySelector('.sprite img'); const r=im.getBoundingClientRect();
+        return {src:im.currentSrc.split('/').pop(), bottom:Math.round(r.bottom), left:Math.round(r.left), right:Math.round(r.right), top:Math.round(r.top)};});
+      const hr=hi.getBoundingClientRect();
+      const hb=document.getElementById('battleHint').getBoundingClientRect();
+      return {hero:{src:hi.currentSrc.split('/').pop(), bottom:Math.round(hr.bottom), left:Math.round(hr.left), right:Math.round(hr.right), top:Math.round(hr.top)},
+        enemies:row, field:[f.left|0,f.top|0,f.right|0,f.bottom|0],
+        hint:{l:Math.round(hb.left),t:Math.round(hb.top),r:Math.round(hb.right),b:Math.round(hb.bottom)}};}""")
+    report["sprites"] = sp
+    assert sp["hero"]["src"].endswith("_full.webp"), "영웅 스프라이트가 전신 아트가 아님: %s" % sp["hero"]["src"]
+    assert all(e["src"].endswith("_full.webp") for e in sp["enemies"]), "적 전신 아트 누락: %s" % sp["enemies"]
+    fld = sp["field"]
+    assert sp["hero"]["left"] >= fld[0] - 1, "영웅이 아레나 왼쪽으로 잘림"
+    assert all(e["right"] <= fld[2] + 1 and e["left"] >= fld[0] - 1 for e in sp["enemies"]), "적이 아레나 밖으로 넘침: %s" % sp["enemies"]
+    assert abs(sp["hero"]["bottom"] - min(e["bottom"] for e in sp["enemies"])) <= 6, "바닥선이 어긋남"
+    assert sp["hint"]["b"] <= fld[1] + 30, "안내 바가 아레나 안쪽을 가림: %s" % sp["hint"]
+    assert sp["hint"]["b"] <= sp["hero"]["top"] and sp["hint"]["b"] <= min(e["top"] for e in sp["enemies"]), "안내 바가 유닛을 가림"
+
+    # 카드 호버 시 이웃 카드를 덮는 비율 (전투 화면 유지)
+    ncards = pg.locator("#hand .card").count()
+    pg.locator("#hand .card").nth(min(2, ncards - 1)).hover()
+    pg.wait_for_timeout(360)
+    cov = pg.evaluate("""()=>{const cards=[...document.querySelectorAll('#hand .card')];
+      const i=cards.findIndex(c=>c.matches(':hover')); if(i<0) return null;
+      const h=cards[i].getBoundingClientRect();
+      return cards.map((c,j)=>{ if(j===i) return null; const r=c.getBoundingClientRect();
+        const w=Math.max(0, Math.min(h.right,r.right)-Math.max(h.left,r.left));
+        return {j:j, cover:+(w/r.width).toFixed(2)}; }).filter(o=>o && o.cover>0);}""")
+    report["hover_overlap"] = cov
+    shot(pg, "pc_06b_hover")
+    assert cov is not None and all(o["cover"] <= 0.5 for o in cov), "카드 호버가 이웃 카드를 너무 가림: %s" % cov
+    pg.mouse.move(640, 300); pg.wait_for_timeout(200)
 
     # 적 의도 툴팁 (마우스 호버)
     pg.locator("#enemyRow .enemy .intent").first.hover()
@@ -543,6 +587,29 @@ def mobile_flow(b):
     assert screen(pg) == "battle"
     check_images(pg, "mo_battle")
     shot(pg, "mo_04_battle")
+
+    # 모바일 레이아웃 — 아레나 밖으로 넘치는 유닛/HP바 없음 · 바닥선 정렬
+    msp = pg.evaluate("""()=>{
+      const f=document.getElementById('battleField').getBoundingClientRect();
+      const hi=document.querySelector('#hero .sprite img').getBoundingClientRect();
+      const em=Array.from(document.querySelectorAll('#enemyRow .enemy')).map(e=>{
+        const im=e.querySelector('.sprite img').getBoundingClientRect();
+        const pl=e.querySelector('.enemy-plate').getBoundingClientRect();
+        return {bottom:Math.round(im.bottom), left:Math.round(im.left), right:Math.round(im.right),
+                plateL:Math.round(pl.left), plateR:Math.round(pl.right), plateB:Math.round(pl.bottom)};});
+      const hb=document.getElementById('battleHint').getBoundingClientRect();
+      const en=document.getElementById('btnEndTurn').getBoundingClientRect();
+      const ec=document.getElementById('energyCore').getBoundingClientRect();
+      return {field:[f.left|0,f.top|0,f.right|0,f.bottom|0], hero:{l:Math.round(hi.left),r:Math.round(hi.right),b:Math.round(hi.bottom)},
+        enemies:em, hint:[hb.left|0,hb.top|0,hb.right|0,hb.bottom|0],
+        ctrlTop:Math.min(Math.round(en.top), Math.round(ec.top)), ctrlBottom:Math.max(Math.round(en.bottom), Math.round(ec.bottom))};}""")
+    report["mo_layout"] = msp
+    mf = msp["field"]
+    assert msp["hero"]["l"] >= mf[0] - 1 and msp["hero"]["r"] <= mf[2] + 1, "모바일 영웅 잘림"
+    assert all(e["left"] >= mf[0] - 1 and e["right"] <= mf[2] + 1 and e["plateL"] >= mf[0] - 1 and e["plateR"] <= mf[2] + 1
+               and e["plateB"] <= mf[3] for e in msp["enemies"]), "모바일 적/HP바 잘림: %s" % msp["enemies"]
+    assert abs(msp["hero"]["b"] - min(e["bottom"] for e in msp["enemies"])) <= 6, "모바일 바닥선 어긋남"
+    assert msp["ctrlTop"] >= mf[3] - 1, "코스트/턴종료가 아레나를 가림 (arena %s, ctrl %s)" % (mf[3], msp["ctrlTop"])
 
     # 카드 사용 (탭) → VFX
     v0 = vfx_state(pg)["spawned"]
