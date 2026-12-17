@@ -12,6 +12,10 @@
     boss: 'assets/audio/boss.mp3'
   };
 
+  /* ── 구역별 BGM 변주 (음정·템포 미세 조정) — 같은 트랙도 구역마다 다르게 들린다 ── */
+  const ZONE_RATE = { wall: 1.0, chapel: 0.96, frost: 0.92, forge: 1.06, venom: 0.94, abyss: 0.98, gold: 1.03, void: 0.9 };
+  let zoneNow = 'wall';
+
   const S = {
     ctx: null,
     master: null,
@@ -22,7 +26,9 @@
     musicVol: 0.55,
     current: null,
     el: null,
-    fading: null
+    fading: null,
+    synth: null,
+    synthTimer: 0
   };
 
   /* ── 설정 복원 ── */
@@ -66,7 +72,6 @@
     ensureCtx();
     if (S.current) playTrack(S.current, 0);
   }
-
   /* ── 합성 헬퍼 ── */
   function noise(dur) {
     const ctx = S.ctx;
@@ -125,6 +130,40 @@
     src.start(t0); src.stop(t0 + (o.dur || 0.15) + 0.02);
   }
 
+  /* ── 합성 BGM (타이틀·엔딩) — 파일 없이 WebAudio 패드/드론 ── */
+  const CHORDS = {
+    title: [[130.81, 196.0, 261.63], [146.83, 220.0, 293.66], [110.0, 164.81, 246.94], [123.47, 185.0, 277.18]],
+    ending: [[174.61, 261.63, 349.23], [196.0, 293.66, 392.0], [220.0, 329.63, 440.0], [164.81, 246.94, 329.63]],
+    map: [[98.0, 146.83, 196.0], [110.0, 164.81, 220.0], [87.31, 130.81, 174.61]],
+    defeat: [[110.0, 138.59, 164.81], [98.0, 123.47, 146.83]]
+  };
+  function padNote(f, dur, peak, type) {
+    tone({ type: type || 'sine', f0: f, f1: f * 1.002, dur: dur, peak: peak, a: Math.min(1.4, dur * 0.3), filter: 'lowpass', fc: 1400, q: 0.6 });
+    tone({ type: 'triangle', f0: f * 1.005, dur: dur * 0.9, peak: peak * 0.5, a: Math.min(1.2, dur * 0.3), delay: 0.06 });
+  }
+  function stopSynth() {
+    if (S.synthTimer) { clearInterval(S.synthTimer); S.synthTimer = 0; }
+    S.synth = null;
+  }
+  function startSynth(name) {
+    if (!ensureCtx()) return;
+    stopSynth();
+    S.synth = name;
+    const chords = CHORDS[name] || CHORDS.title;
+    let i = 0;
+    const play = () => {
+      if (S.synth !== name || S.muted) return;
+      const ch = chords[i % chords.length];
+      ch.forEach((f, k) => padNote(f, 7.2, 0.028 - k * 0.004, k === 0 ? 'sine' : 'sine'));
+      tone({ type: 'sine', f0: ch[0] / 2, dur: 7.4, peak: 0.03, a: 1.6, filter: 'lowpass', fc: 300 });
+      if (name === 'ending') [ch[2] * 2, ch[1] * 2.5].forEach((f, j) => tone({ type: 'sine', f0: f, dur: 2.4, peak: 0.022, delay: 1.4 + j * 0.8 }));
+      if (name === 'title') tone({ type: 'triangle', f0: ch[2] * 1.5, dur: 1.8, peak: 0.018, delay: 2.2 });
+      i++;
+    };
+    play();
+    S.synthTimer = setInterval(play, 7000);
+  }
+
   /* ── 효과음 정의 ── */
   const SFX = {
     click: () => tone({ type: 'triangle', f0: 880, f1: 660, dur: 0.06, peak: 0.09 }),
@@ -170,7 +209,59 @@
       tone({ type: 'sawtooth', f0: 58, f1: 42, dur: 1.6, peak: 0.24, filter: 'lowpass', fc: 420 });
       [110, 165, 220].forEach((f) => tone({ type: 'sine', f0: f, dur: 1.5, peak: 0.08, delay: 0.1 }));
       burst({ fc: 900, fc1: 180, dur: 1.4, peak: 0.16, filter: 'lowpass' });
-    }
+    },
+    /* ── v6.0 타격·전술·QTE 다층 효과음 ── */
+    heavyHit: () => {
+      tone({ type: 'sine', f0: 96, f1: 38, dur: 0.34, peak: 0.42 });
+      tone({ type: 'sawtooth', f0: 62, f1: 30, dur: 0.3, peak: 0.16, filter: 'lowpass', fc: 260 });
+      burst({ fc: 900, fc1: 180, dur: 0.2, peak: 0.26, filter: 'lowpass' });
+      burst({ fc: 4200, fc1: 900, dur: 0.1, peak: 0.14, q: 1.4 });
+    },
+    metalSlash: () => {
+      burst({ fc: 5200, fc1: 1200, dur: 0.16, peak: 0.16, q: 2.6 });
+      tone({ type: 'sawtooth', f0: 2400, f1: 480, dur: 0.18, peak: 0.08, filter: 'bandpass', fc: 3200, q: 3 });
+    },
+    shellCrack: () => {
+      burst({ fc: 2600, fc1: 420, dur: 0.2, peak: 0.2, q: 1.2 });
+      tone({ type: 'square', f0: 720, f1: 120, dur: 0.16, peak: 0.07, filter: 'bandpass', fc: 1600, q: 2 });
+    },
+    orbShatter: () => {
+      burst({ fc: 6800, fc1: 1400, dur: 0.32, peak: 0.16, q: 1.2 });
+      [1800, 2400, 3100].forEach((f, i) => tone({ type: 'sine', f0: f, f1: f * 0.6, dur: 0.28, peak: 0.05, delay: i * 0.04 }));
+    },
+    heatUp: () => { burst({ fc: 600, fc1: 3400, dur: 0.26, peak: 0.1, filter: 'bandpass', q: 1.1 }); tone({ type: 'sawtooth', f0: 180, f1: 420, dur: 0.2, peak: 0.05, filter: 'lowpass', fc: 1200 }); },
+    coolDown: () => { burst({ fc: 3200, fc1: 400, dur: 0.34, peak: 0.12, filter: 'lowpass' }); tone({ type: 'sine', f0: 900, f1: 300, dur: 0.3, peak: 0.05 }); },
+    reload: () => { tone({ type: 'square', f0: 220, f1: 160, dur: 0.06, peak: 0.1, filter: 'bandpass', fc: 900, q: 2 }); burst({ fc: 1800, fc1: 700, dur: 0.08, peak: 0.12, q: 2, delay: 0.06 }); },
+    gunshot: () => { tone({ type: 'sine', f0: 150, f1: 40, dur: 0.18, peak: 0.34 }); burst({ fc: 3200, fc1: 300, dur: 0.14, peak: 0.28, filter: 'lowpass' }); burst({ fc: 7000, fc1: 2000, dur: 0.07, peak: 0.12, q: 1.6 }); },
+    bloodGush: () => { tone({ type: 'sine', f0: 320, f1: 90, dur: 0.26, peak: 0.16 }); burst({ fc: 1200, fc1: 260, dur: 0.24, peak: 0.14, filter: 'lowpass' }); },
+    counter: () => { tone({ type: 'square', f0: 520, f1: 180, dur: 0.14, peak: 0.14, filter: 'bandpass', fc: 1200, q: 2 }); burst({ fc: 2600, fc1: 600, dur: 0.14, peak: 0.18, q: 1.4 }); },
+    awaken: () => {
+      [523, 659, 784, 1046, 1318, 1568].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.5, peak: 0.06, delay: i * 0.055 }));
+      burst({ fc: 7000, fc1: 2600, dur: 0.9, peak: 0.05, q: 0.7, delay: 0.1 });
+    },
+    forgeHit: () => { tone({ type: 'square', f0: 340, f1: 120, dur: 0.12, peak: 0.16, filter: 'bandpass', fc: 900, q: 3 }); burst({ fc: 4800, fc1: 900, dur: 0.16, peak: 0.14, q: 2.4 }); },
+    qteStart: () => { tone({ type: 'sawtooth', f0: 220, f1: 660, dur: 0.22, peak: 0.09, filter: 'bandpass', fc: 1400, q: 2 }); burst({ fc: 900, fc1: 3200, dur: 0.2, peak: 0.08 }); },
+    qteSlash: () => { burst({ fc: 4200, fc1: 1400, dur: 0.12, peak: 0.1, q: 2 }); },
+    qtePerfect: () => {
+      [784, 1046, 1318, 1568].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.4, peak: 0.07, delay: i * 0.05 }));
+      burst({ fc: 6800, fc1: 2400, dur: 0.5, peak: 0.07, q: 0.8 });
+    },
+    qteFail: () => { tone({ type: 'sawtooth', f0: 300, f1: 90, dur: 0.3, peak: 0.12, filter: 'lowpass', fc: 900 }); },
+    runeStart: () => { [392, 494, 587].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.5, peak: 0.05, delay: i * 0.08 })); },
+    aimStart: () => { tone({ type: 'square', f0: 880, f1: 440, dur: 0.1, peak: 0.06, filter: 'bandpass', fc: 1800, q: 3 }); },
+    runeNote1: () => tone({ type: 'sine', f0: 523, dur: 0.3, peak: 0.06 }),
+    runeNote2: () => tone({ type: 'sine', f0: 587, dur: 0.3, peak: 0.06 }),
+    runeNote3: () => tone({ type: 'sine', f0: 659, dur: 0.3, peak: 0.06 }),
+    runeNote4: () => tone({ type: 'sine', f0: 784, dur: 0.3, peak: 0.06 }),
+    runeNote5: () => tone({ type: 'sine', f0: 880, dur: 0.3, peak: 0.06 }),
+    runeNote6: () => tone({ type: 'sine', f0: 1046, dur: 0.34, peak: 0.06 }),
+    qteAim1: () => { tone({ type: 'square', f0: 1200, dur: 0.06, peak: 0.07, filter: 'bandpass', fc: 2200, q: 3 }); burst({ fc: 3600, fc1: 1200, dur: 0.08, peak: 0.08, q: 2 }); },
+    qteAim2: () => { tone({ type: 'square', f0: 1400, dur: 0.06, peak: 0.07, filter: 'bandpass', fc: 2400, q: 3 }); },
+    qteAim3: () => { tone({ type: 'square', f0: 1600, dur: 0.06, peak: 0.07, filter: 'bandpass', fc: 2600, q: 3 }); },
+    qteAim4: () => { tone({ type: 'square', f0: 1900, dur: 0.08, peak: 0.08, filter: 'bandpass', fc: 2800, q: 3 }); },
+    chain1: () => tone({ type: 'triangle', f0: 392, dur: 0.12, peak: 0.05 }),
+    chain2: () => { tone({ type: 'triangle', f0: 494, dur: 0.14, peak: 0.06 }); tone({ type: 'sine', f0: 988, dur: 0.16, peak: 0.03, delay: 0.02 }); },
+    chain3: () => { [523, 659, 784].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.26, peak: 0.06, delay: i * 0.04 })); }
   };
 
   function sfx(name) {
@@ -199,7 +290,8 @@
 
   function playTrack(name, fadeMs) {
     const src = TRACKS[name];
-    if (!src) return;
+    if (!src) { if (S.el && !S.el.paused) fadeTo(S.el, 0, 320, () => { if (S.el) S.el.pause(); }); startSynth(name); return; }
+    stopSynth();
     if (!S.el) {
       const el = new Audio();
       el.loop = true;
@@ -208,24 +300,30 @@
       S.el = el;
     }
     const el = S.el;
-    if (el.dataset.track === name && !el.paused) return;
+    if (el.dataset.track === name && !el.paused) { el.playbackRate = ZONE_RATE[zoneNow] || 1; return; }
     const target = S.muted ? 0 : S.volume * S.musicVol;
     const swap = () => {
       el.src = src;
       el.dataset.track = name;
       el.volume = 0;
+      el.playbackRate = ZONE_RATE[zoneNow] || 1;
       const p = el.play();
       if (p && p.catch) p.catch(() => {});
       fadeTo(el, target, fadeMs == null ? 900 : fadeMs);
     };
-    if (el.dataset.track && !el.paused && fadeMs !== 0) {
-      fadeTo(el, 0, 320, swap);
-    } else swap();
+    if (el.dataset.track && !el.paused && fadeMs !== 0) fadeTo(el, 0, 320, swap);
+    else swap();
+  }
+
+  /* 구역 테마 → BGM 변주 (템포·음정) */
+  function zone(id) {
+    zoneNow = id || 'wall';
+    if (S.el) S.el.playbackRate = ZONE_RATE[zoneNow] || 1;
   }
 
   function music(name) {
     S.current = name;
-    if (!name) { if (S.el) fadeTo(S.el, 0, 400, () => { if (S.el) S.el.pause(); }); return; }
+    if (!name) { stopSynth(); if (S.el) fadeTo(S.el, 0, 400, () => { if (S.el) S.el.pause(); }); return; }
     if (!S.unlocked) return; // 첫 제스처 뒤 unlock()이 재생
     playTrack(name);
   }
@@ -316,7 +414,7 @@
   window.addEventListener('keydown', firstGesture, true);
 
   root.OGAudio = {
-    unlock, sfx, music, mount, syncUI,
+    unlock, sfx, music, mount, syncUI, zone,
     toggleMute, setMuted, setVolume,
     get muted() { return S.muted; },
     get volume() { return S.volume; },

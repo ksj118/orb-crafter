@@ -1,82 +1,104 @@
 <!DOCTYPE html>
 <html lang="ko">
-<head><meta charset="utf-8"><title>오브 크래프터 — 시뮬레이션</title></head>
+<head><meta charset="utf-8"><title>오브 크래프터 — 시뮬레이션 v6</title></head>
 <body>
 <script src="js/data.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/bot.js"></script>
 <script>
-/* 헤드리스 밸런스 시뮬레이션 하네스 (v5.0 — 5×5 던전 · 탈출 · 창고 출격 코스트) */
-window.runBatchV5 = function (cfg) {
+/* 헤드리스 밸런스 시뮬레이션 하네스 (v6.0 — 8구역 테마 · 전술 기믹 · 대장간) */
+window.runBatchV6 = function (cfg) {
   const stance = cfg.stance, n = cfg.n, mode = cfg.mode || 'smart', zone = cfg.zone || 1;
   const smart = mode !== 'random';
+  const forge = cfg.forge || null;
   const out = {
     stance: stance, mode: mode, zone: zone, runs: n,
-    bossClears: 0, extracts: 0, deaths: 0,
+    bossClears: 0, extracts: 0, deaths: 0, endings: 0,
     deathByTier: {}, threatSum: 0, lvSum: 0, movesSum: 0, clearedSum: 0, deckSum: 0, relicSum: 0,
-    hpSum: 0, turnsSum: 0, killsSum: 0, bossTry: 0,
-    card: {}, relicCounts: {}, corrupts: 0, jackpots: 0,
-    loadout: null, loadoutCost: 0, cap: DB.loadoutCap(zone)
+    hpSum: 0, turnsSum: 0, killsSum: 0, qteSum: 0, qtePerfectSum: 0, awakeSum: 0,
+    card: {}, relicCounts: {}, corrupts: 0, jackpots: 0, themes: {},
+    loadout: null, loadoutCost: 0, cap: DB.loadoutCap(zone, (forge && forge.cap) || 0)
   };
   let lo = null;
   if (mode === 'loadout') {
-    const farmN = cfg.farmN || 140;
-    const wh = Bot.buildStash(stance, farmN, { zone: zone, seedOffset: cfg.seedOffset || 5000000 });
-    const cap = DB.loadoutCap(zone);
-    lo = Bot.pickLoadout(wh, cap);
-    const dupCount = {};
-    out.loadout = { cards: lo.cards.map((c) => { const k = dupCount[c.id] || 0; dupCount[c.id] = k + 1; return { id: c.id, name: DB.cards[c.id].name, cost: Engine.cardLoadoutCost(c, k), power: Engine.cardPower(c) }; }),
-      relics: lo.relics.slice(), cost: Engine.loadoutCost(lo) };
+    const farmN = cfg.farmN || 120;
+    const farmZone = cfg.farmZone || 1;   /* 창고 파밍은 1구역에서 — 상위 구역은 그 전리품으로 공략한다 */
+    const wh = Bot.buildStash(stance, farmN, { zone: farmZone, seedOffset: cfg.seedOffset || 5000000, forge: forge });
+    lo = Bot.pickLoadout(wh, out.cap);
+    const dup = {};
+    out.loadout = {
+      cards: lo.cards.map((c) => { const k = dup[c.id] || 0; dup[c.id] = k + 1; return { id: c.id, name: DB.cards[c.id].name, cost: Engine.cardLoadoutCost(c, k), power: Engine.cardPower(c) }; }),
+      relics: lo.relics.slice(), cost: Engine.loadoutCost(lo)
+    };
     out.loadoutCost = out.loadout.cost;
     out.stash = { cards: (wh.cards || []).length, relics: (wh.relics || []).length };
   }
   for (let i = 0; i < n; i++) {
     const seed = 1000003 + i * 7919 + (cfg.seedOffset || 0);
-    const r = Bot.runOne(seed, stance, { smart: smart, zone: zone, loadout: mode === 'loadout' ? lo : null });
+    const r = Bot.runOne(seed, stance, { smart: smart, zone: zone, loadout: mode === 'loadout' ? lo : null, forge: forge, zoneOrder: cfg.zoneOrder || null });
     if (r.bossClear) out.bossClears++;
+    if (r.ending) out.endings++;
     if (r.extracted) out.extracts++;
     if (r.dead) { out.deaths++; const k = (r.deathTier || '?'); out.deathByTier[k] = (out.deathByTier[k] || 0) + 1; }
     if (r.reason === 'exit') out.exitExtracts = (out.exitExtracts || 0) + 1;
     out.threatSum += r.threat; out.lvSum += r.threatLv; out.movesSum += r.moves; out.clearedSum += r.cleared;
     out.deckSum += r.deck.length; out.relicSum += r.relicCount;
     out.hpSum += r.hp; out.turnsSum += r.turns; out.killsSum += r.kills;
+    out.qteSum += r.qte; out.qtePerfectSum += r.qtePerfect; out.awakeSum += r.awakes;
     out.corrupts += r.corrupts; out.jackpots += r.jackpots;
+    out.themes[r.theme] = (out.themes[r.theme] || 0) + 1;
     (r.relics || []).forEach((id) => { out.relicCounts[id] = (out.relicCounts[id] || 0) + 1; });
     const seen = {};
     r.deck.forEach((c) => { if (seen[c.id]) return; seen[c.id] = 1; out.card[c.id] = (out.card[c.id] || 0) + 1; });
   }
   out.bossRate = out.bossClears / n;
+  out.endRate = out.endings / n;
   out.extractRate = out.extracts / n;
   out.deathRate = out.deaths / n;
   out.avgThreat = out.threatSum / n; out.avgLv = out.lvSum / n; out.avgMoves = out.movesSum / n;
   out.avgCleared = out.clearedSum / n; out.avgDeck = out.deckSum / n; out.avgRelics = out.relicSum / n;
   out.avgHp = out.hpSum / n; out.avgTurns = out.turnsSum / n; out.avgKills = out.killsSum / n;
+  out.avgQte = out.qteSum / n; out.qteRate = out.qteSum ? out.qtePerfectSum / out.qteSum : 0;
+  out.avgAwake = out.awakeSum / n;
   return out;
 };
 
-/* 구역별 던전 생성 건전성 검증 — BFS 도달성 · 방 수 18~20 · 암벽 5~7 · 제단 인접 */
+/* 구역 사다리 — 1~8구역을 기본 출격 / 풀세팅으로 각각 돌려 계단식 난이도를 확인 */
+window.runLadder = function (cfg) {
+  const out = [];
+  for (let z = 1; z <= 8; z++) {
+    const c = Object.assign({}, cfg, { zone: z });
+    out.push(window.runBatchV6(c));
+  }
+  return out;
+};
+
+/* 던전 생성 건전성 (테마 순서 셔플 포함) */
 window.dungeonAudit = function (n) {
-  const out = { n: n, ok: 0, badRooms: 0, badWalls: 0, badReach: 0, badAltar: 0, types: {}, minRooms: 99, maxRooms: 0, minWalls: 99, maxWalls: 0 };
+  const out = { n: n, ok: 0, badRooms: 0, badWalls: 0, badReach: 0, badAltar: 0, badOrder: 0, minRooms: 99, maxRooms: 0, minWalls: 99, maxWalls: 0, themes: {} };
   for (let i = 0; i < n; i++) {
     const seed = 424242 + i * 131;
-    const run = Engine.createRun(seed, 'blood', { zone: 1 });
+    const run = Engine.createRun(seed, 'blood', { zone: 1 + (i % 8) });
     const d = run.dungeon;
-    let walls = 0, rooms = 0; const types = {};
+    let walls = 0, rooms = 0;
     d.tiles.forEach((t) => { if (t.t === 'wall') walls++; else rooms++; });
     out.minRooms = Math.min(out.minRooms, rooms); out.maxRooms = Math.max(out.maxRooms, rooms);
     out.minWalls = Math.min(out.minWalls, walls); out.maxWalls = Math.max(out.maxWalls, walls);
     if (rooms < 18 || rooms > 20) out.badRooms++;
     if (walls < 5 || walls > 7) out.badWalls++;
-    /* BFS */
     const seen = {}; seen[d.start] = 1; const q = [d.start]; let cnt = 1;
     while (q.length) { const c = q.shift(); Engine.gridNeighbors(c, d.size).forEach((j) => { if (d.tiles[j].t !== 'wall' && !seen[j]) { seen[j] = 1; cnt++; q.push(j); } }); }
     if (cnt !== rooms) out.badReach++;
     const sNb = Engine.gridNeighbors(d.start, d.size);
     if (!sNb.some((j) => d.tiles[j].t === 'altar')) out.badAltar++;
-    d.tiles.forEach((t) => { if (t.t !== 'wall') { types[t.t] = (types[t.t] || 0) + 1; } });
+    /* 순서 셔플 검증 — 1~7은 서로 다른 테마, 8은 void */
+    const o = run.zoneOrder;
+    const uniq = {};
+    for (let k = 0; k < 7; k++) uniq[o[k]] = (uniq[o[k]] || 0) + 1;
+    if (Object.keys(uniq).length !== 7 || o[7] !== 'void') out.badOrder++;
+    out.themes[Engine.zoneOf(run).theme] = (out.themes[Engine.zoneOf(run).theme] || 0) + 1;
     if (!out.badRooms && !out.badReach) out.ok++;
   }
-  out.types = null;
   return out;
 };
 

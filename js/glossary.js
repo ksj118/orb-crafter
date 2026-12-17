@@ -116,6 +116,67 @@
     rule: ['힘·표식·약화·치명타·태세 보정이 모두 반영된 값이다.', '방어도가 있으면 방어도부터 깎이고, 남은 만큼 체력이 줄어든다.']
   });
 
+  add({
+    id: 'burn', name: '화상', kind: '상태이상', color: '#ff8a3c', aliases: ['화상'],
+    short: '턴 끝에 중첩만큼 피해(방어 무시) → 중첩이 절반으로 연소',
+    rule: ['해당 유닛의 턴이 끝날 때 중첩만큼 피해를 준다. 방어도를 무시한다.', '피해 후 중첩이 절반(내림)으로 줄어든다 — 계속 태우려면 다시 발라야 한다.', '용광로 지대에서는 매 턴 종료 시 모든 유닛이 화상 2를 얻는다.']
+  });
+  add({
+    id: 'poison', name: '중독', kind: '상태이상', color: '#8fe39a', aliases: ['중독'],
+    short: '턴 끝에 중첩만큼 피해(방어 무시) → 1 감소',
+    rule: ['턴이 끝날 때 중첩만큼 피해를 준다. 방어도를 무시한다.', '중첩이 1씩 줄어들고, 회복으로 지울 수 없다.', '독기 늪에서는 매 턴 시작 모든 적이 중독 2를 얻는다.']
+  });
+  add({
+    id: 'shell', name: '껍질', kind: '키워드', color: '#c9a6ff', aliases: ['껍질'],
+    short: '받는 피해 40%만 통과 · 피해 횟수마다 1씩 벗겨짐',
+    rule: ['껍질이 남아 있는 동안 들어오는 피해가 40%로 줄어든다(껍질 파쇄 유물은 65%).', '피해를 받을 때마다 껍질이 1씩 줄어든다 — 다단히트 카드로 빨리 벗길 수 있다.', '심연 균열·공허의 심장 구역에서는 적이 껍질을 두르고 시작한다.']
+  });
+  add({
+    id: 'heat', name: '과열', kind: '태세 자원', color: '#ff8a3c', aliases: ['과열'],
+    short: '80 이상이면 피해 +30% · 100을 넘기면 다음 턴 과부하',
+    rule: ['기갑 태세 전용. 공격 카드를 낼 때마다 12 + 소모 탄환×4 만큼 오른다.', '과열 80 이상이면 그 공격의 피해가 30% 증가한다.', '100을 넘기면 다음 턴 에너지가 1 줄고 과열이 40으로 떨어진다(과부하).', '냉각재로 -35, 과급으로 +25 조절한다.']
+  });
+  add({
+    id: 'ammo', name: '탄환', kind: '태세 자원', color: '#ffd479', aliases: ['탄환'],
+    short: '공격 카드가 1발 소모 → 그 타격 피해 +7',
+    rule: ['기갑 태세 전용. 공격 카드를 낼 때 탄환 1발을 자동 소모해 피해 +7.', '탄환이 없으면 보너스 없이 과열만 더 오른다.', '장전·견착·섬광탄·헤드샷으로 보충한다. 최대 6발.']
+  });
+  add({
+    id: 'blood', name: '혈기', kind: '태세 자원', color: '#ff5b7a', aliases: ['혈기', '갈증'],
+    short: '피격·자해로 축적(최대 10) · 혈기 비례 피해 · 6 이상이면 방어무시',
+    rule: ['혈검 태세 전용. 잃은 체력 4당 1씩 쌓인다 (자해·출혈 틱 포함).', '혈기 비례 피해 카드는 혈기×N 만큼 피해가 는다.', '혈기가 6 이상이면 혈맹의 칼날이 방어를 무시하고, 공격 피해 +12%.', '혈의 신성처럼 혈기를 소모하는 카드도 있다.']
+  });
+  add({
+    id: 'chain', name: '공명 체인', kind: '태세 자원', color: '#b3a8ff', aliases: ['공명 체인', '체인'],
+    short: '공격↔기술 교차로 3까지 축적 → 에너지 +1 · 드로우 1',
+    rule: ['성좌 태세 전용. 직전 카드와 다른 타입(공격↔기술)을 내면 체인이 1 오르고, 같은 타입이면 1로 초기화된다.', '체인이 3에 닿으면 에너지 +1과 드로우 1을 받고 0으로 돌아간다.', '체인 비례 피해 카드는 체인×N 만큼 피해가 는다.']
+  });
+  add({
+    id: 'retain', name: '보류', kind: '키워드', color: '#9fd8ff', aliases: ['보류'],
+    short: '턴이 끝나도 손패에 남는다',
+    rule: ['이 카드는 턴 종료 시 버려지지 않고 손패에 남는다.', '다음 턴에 이어 써서 타이밍을 맞출 수 있다.']
+  });
+  add({
+    id: 'innate', name: '선천', kind: '키워드', color: '#ffe9a8', aliases: ['선천'],
+    short: '전투 시작 손패에 확정으로 들어온다',
+    rule: ['전투가 시작되면 뽑을 더미에서 이 카드를 끌어와 첫 손패에 넣는다.', '초반 세팅 카드에 주로 붙는다.']
+  });
+  add({
+    id: 'awaken', name: 'QTE 각성', kind: '오브', color: '#ffd479', aliases: ['각성', 'QTE 각성'],
+    short: '오브 2회 이상 → 사용 시 QTE 미니게임 + 보너스 배율',
+    rule: ['카드에 오브를 2회 이상 바르면 자동으로 QTE 각성이 붙는다 (각성의 오브는 즉시).', '각성 카드는 코스트가 낮아도 QTE가 발동하고, QTE 등급이 1 오른다.', '각성·연마 1회당 PERFECT 보너스가 +10%씩 늘어난다(최대 +40%).']
+  });
+  add({
+    id: 'refine', name: '연마의 오브', kind: '오브', color: '#7fc4ff', aliases: ['연마'],
+    short: '개조 슬롯 +1 · QTE 보너스 +10% (최대 3회)',
+    rule: ['카드의 개조 슬롯을 하나 더 쓰고 QTE 보너스를 10% 높인다.', '피해 카드면 피해 +1, 방어 카드면 방어 +1도 함께 붙는다.', '카드당 최대 3회.']
+  });
+  add({
+    id: 'forge', name: '대장간', kind: '시스템', color: '#ffb07a', aliases: ['대장간', '분해', '파편'],
+    short: '안 쓰는 카드·유물을 분해해 파편 → 영구 강화',
+    rule: ['출격 편성의 대장간 탭에서 보관 카드·중복 유물을 분해해 파편을 얻는다.', '파편으로 초기 골드·출격 코스트·최대 체력·시작 오브·QTE 보너스를 영구히 올린다.', '강화는 모든 출격에 적용되고, 사망해도 사라지지 않는다.']
+  });
+
   /* ── 태세 ─────────────────────────────────────────────── */
   add({
     id: 'bloodPact', name: '혈계약', kind: '태세 패시브', color: '#ff6b81', aliases: [],
@@ -158,6 +219,17 @@
     id: 'orbCorrupt', name: '타락의 오브', kind: '오브', color: '#ff5b7a', aliases: ['타락'],
     short: '사기 옵션 2개 vs 부작용 — 도박',
     rule: ['사기 옵션 2개를 얻는다.', '35% 확률로 부작용 없음(대박) · 45% 부작용 1개 · 20% 부작용 2개.']
+  });
+
+  add({
+    id: 'orbAwaken', name: '각성의 오브', kind: '오브', color: '#ffd479', aliases: [],
+    short: '카드를 즉시 QTE 각성시킨다',
+    rule: ['카드를 즉시 QTE 각성시킨다 — QTE 등급 +1, PERFECT 보너스 +10%.', '각성한 카드는 사용할 때마다 미니게임이 열린다.', '카드당 1회만 쓸 수 있다.']
+  });
+  add({
+    id: 'orbRefine', name: '연마의 오브', kind: '오브', color: '#7fc4ff', aliases: [],
+    short: '슬롯 +1 · QTE 보너스 +10%',
+    rule: ['개조 슬롯을 하나 더 쓰고 PERFECT 보너스를 10% 높인다.', '카드당 최대 3회.']
   });
 
   /* ── 카드 상태 표시 ───────────────────────────────────── */
@@ -265,7 +337,7 @@
     const push = (id) => { if (G[id] && out.indexOf(id) < 0) out.push(id); };
 
     (d.ops || []).forEach((o) => {
-      if (o.op === 'dmg') { push('damage'); if (o.pierce) push('pierce'); if (o.markedBonus) push('mark'); if (o.resScale) push('res'); }
+      if (o.op === 'dmg') { push('damage'); if (o.pierce) push('pierce'); if (o.markedBonus) push('mark'); if (o.resScale) push('res'); if (o.bloodScale) push('blood'); if (o.chainScale) push('chain'); }
       else if (o.op === 'st') push(o.key);
       else if (o.op === 'hpx') push('hpLoss');
       else if (o.op === 'charge') push('charge');
@@ -273,7 +345,13 @@
       else if (o.op === 'eng' || o.op === 'nextEng') push('energy');
       else if (o.op === 'blk') push('block');
       else if (o.op === 'heal') push('heal');
+      else if (o.op === 'heat') push('heat');
+      else if (o.op === 'ammo') push('ammo');
+      else if (o.op === 'blood' || o.op === 'spendBlood') push('blood');
     });
+    if (d.retain) push('retain');
+    if (d.innate) push('innate');
+    if (m.awake) push('awaken');
     if (d.stance === 'blood') push('bloodPact');
     if (d.stance === 'star') push('resonance');
     if (d.stance === 'iron') push('aimPassive');

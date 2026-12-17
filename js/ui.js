@@ -40,10 +40,14 @@
         m.clearsByStance = m.clearsByStance || {};
         m.warehouse = m.warehouse || { cards: [], relics: [], unlocked: 1 };
         m.warehouse.cards = m.warehouse.cards || []; m.warehouse.relics = m.warehouse.relics || []; m.warehouse.unlocked = m.warehouse.unlocked || 1;
+        m.hall = m.hall || []; m.trueEnd = m.trueEnd || 0;
+        m.shards = typeof m.shards === 'number' ? m.shards : 0;
+        m.forge = m.forge || { gold: 0, cap: 0, hp: 0, orb: 0, qte: 0 };
         return m;
       }
     } catch (e) { /* 무시 */ }
     return { bestClear: false, bestEndless: 0, runs: 0, clears: 0, ach: {}, titles: [], corruptLog: [], bestCards: [], runsByStance: {}, clearsByStance: {}, fastest: 0,
+      hall: [], trueEnd: 0, shards: 0, forge: { gold: 0, cap: 0, hp: 0, orb: 0, qte: 0 },
       warehouse: { cards: [], relics: [], unlocked: 1 } };
   }
   function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {} }
@@ -79,6 +83,13 @@
       if (r.st) r.st = Object.assign({ curse: 0 }, r.st);
       if (!r.dungeon) return null;   /* v4 이전 맵 저장본은 v5에서 버린다 */
       r.zone = r.zone || 1;
+      r.zoneOrder = (r.zoneOrder && r.zoneOrder.length >= 8) ? r.zoneOrder : DB.themeOrder(r.seed);
+      r.env = E.zoneOf(r).env;
+      if (typeof r.blood !== 'number') r.blood = 0;
+      if (typeof r.chain !== 'number') r.chain = 0;
+      if (typeof r.heat !== 'number') r.heat = 20;
+      if (typeof r.ammo !== 'number') r.ammo = 2;
+      r.overheat = !!r.overheat;
       r.currentEvent = DB.events.find((e) => e.id === (r.event && r.event.id)) || null;
       return r;
     } catch (e) { return null; }
@@ -129,6 +140,25 @@
     window.OG_PERF_LOW = low;
     if (low && window.Ambient && window.Ambient.stop) { try { window.Ambient.stop(); } catch (e) {} }
   }
+  /* v6.0 구역 테마 — 팔레트 · 조명 · 안개 · 앰비언트를 구역마다 완전히 다르게 */
+  function applyZoneVisuals() {
+    const zi = run ? E.zoneOf(run) : null;
+    const p = (zi && zi.palette) || DB.ZONE_THEMES.wall.palette;
+    const b = document.body;
+    b.dataset.zone = zi ? zi.theme : 'wall';
+    b.style.setProperty('--z-a', p.a);
+    b.style.setProperty('--z-b', p.b);
+    b.style.setProperty('--z-c', p.c);
+    b.style.setProperty('--z-glow', p.glow);
+    b.style.setProperty('--z-fog', p.fog);
+    b.style.setProperty('--z-accent', p.accent);
+    const themeEl = $('#arenaTheme');
+    if (themeEl) themeEl.dataset.zone = zi ? zi.theme : 'wall';
+    const mapScr = $('#scr-map');
+    if (mapScr) mapScr.dataset.zone = zi ? zi.theme : 'wall';
+    return p;
+  }
+
   function screenShake(hard) {
     if (!settings().shake) return;
     const el = $('#scr-battle');
@@ -391,11 +421,13 @@
     hideTargetLayer();
     hideTip();
     const tb = $('#topbar');
-    tb.classList.toggle('hidden', s === 'title' || s === 'stance');
+    tb.classList.toggle('hidden', s === 'title' || s === 'stance' || s === 'ending');
     const rb = $('#relicBar');
-    rb.classList.toggle('hidden', s === 'title' || s === 'stance' || !run);
+    rb.classList.toggle('hidden', s === 'title' || s === 'stance' || s === 'ending' || !run);
     const bossNow = s === 'battle' && run && run.combat && run.combat.enemies.some((e) => e.tier === 'boss' && e.hp > 0);
-    AU.music(bossNow ? 'boss' : 'battle');
+    applyZoneVisuals();
+    AU.music(s === 'title' || s === 'stance' ? 'title' : bossNow ? 'boss' : (s === 'result' || s === 'ending') ? 'ending' : 'battle');
+    if (AU.zone) { try { AU.zone(run ? E.zoneOf(run).theme : 'wall'); } catch (e) {} }
     if (s === 'result' && run) recordHistory(run.phase === 'dead' ? 'dead' : (run.extract && run.extract.reason === 'boss' ? 'boss' : 'exit'));
     if (s === 'battle') { try { window.Ambient && window.Ambient.start(); } catch (e) {} preloadBattlePoses(run); }
     else { try { window.Ambient && window.Ambient.stop(); } catch (e) {} }
@@ -418,6 +450,7 @@
       case 'altar': renderAltar(); break;
       case 'exit': renderExit(); break;
       case 'endless': renderEndless(); break;
+      case 'ending': renderEnding(); break;
       case 'result': renderResult(); break;
     }
   }
@@ -443,8 +476,14 @@
     $('#hpText').textContent = Math.max(0, run.hp) + ' / ' + run.maxHp;
     $('#tbGold').textContent = run.gold;
     const zn = run.zone || 1;
+    const ziNow = E.zoneOf(run);
     $('#tbAct').textContent = '구역 ' + zn;
-    $('#tbStage').textContent = DB.zoneInfo(zn).name;
+    $('#tbStage').textContent = ziNow.name;
+    const plaque = $('.act-plaque');
+    if (plaque) {
+      plaque.dataset.zone = ziNow.theme;
+      plaque.dataset.tip = '구역 ' + zn + ' · ' + ziNow.name + (ziNow.final ? ' (최종)' : '') + '\n「' + ziNow.env.name + '」 ' + ziNow.env.text;
+    }
     $('#deckCount').textContent = run.deck.length;
     const st = DB.stances[run.stance];
     const img = $('#hudPortraitImg');
@@ -572,78 +611,217 @@
     });
   }
 
-  /* ═══════════════ v5.0 출격 편성 — 창고 + 출격 코스트 상한 ═══════════════ */
+  /* ═══════════════ v6.0 출격 편성 — 구역 테마 순서 · 환경 룰 · 대장간 ═══════════════ */
+  function previewOrder() {
+    if (ui.pendingSeed) return DB.themeOrder(ui.pendingSeed);
+    if (!ui.pendingOrder || ui.pendingOrder.length < 8) {
+      ui.pendingOrder = DB.themeOrder((Math.random() * 2 ** 31) | 0);
+    }
+    return ui.pendingOrder;
+  }
+  function forgeState() {
+    if (!meta.forge) meta.forge = { gold: 0, cap: 0, hp: 0, orb: 0, qte: 0 };
+    if (typeof meta.shards !== 'number') meta.shards = 0;
+    ['gold', 'cap', 'hp', 'orb', 'qte'].forEach((k) => { if (typeof meta.forge[k] !== 'number') meta.forge[k] = 0; });
+    return { shards: meta.shards, lv: meta.forge };
+  }
+  function forgeBonus() { const f = forgeState(); return { gold: f.lv.gold, cap: f.lv.cap, hp: f.lv.hp, orb: f.lv.orb, qte: f.lv.qte }; }
+
+  /* 타이틀·메뉴에서 바로 여는 대장간 */
+  function openForge() {
+    const wh = warehouse();
+    const wrap = document.createElement('div');
+    wrap.className = 'lo-panel';
+    function draw() {
+      const f = forgeState();
+      const tongs = wh.relics.indexOf('forgeTongs') >= 0;
+      let h = '<div class="fg-head"><div class="fg-shards"><span>파편</span><b>' + f.shards + '</b></div>' +
+        '<p>안 쓰는 개조 카드·중복 유물을 <b>분해</b>해 파편으로 바꾸고, 파편으로 <b>영구 강화</b>를 산다. 강화는 모든 출격에 적용되고 사망해도 유지된다.</p></div>';
+      h += '<div class="fg-ups">';
+      Object.keys(DB.D6.forge).forEach((k) => {
+        const d = DB.D6.forge[k];
+        const lv = f.lv[k] || 0;
+        const cost = E.forgeCost(k, lv);
+        const maxed = lv >= d.max;
+        h += '<div class="fg-up' + (maxed ? ' maxed' : '') + '"><div class="fu-h"><b>' + d.name + '</b><span>Lv ' + lv + ' / ' + d.max + '</span></div>' +
+          '<div class="fu-d">' + d.desc + '</div><button type="button" class="fu-buy" data-up="' + k + '"' + (maxed || f.shards < cost ? ' disabled' : '') + '>' + (maxed ? '최대' : '◈ ' + cost) + '</button></div>';
+      });
+      h += '</div><div class="lo-sec">분해 — 카드 <span>' + wh.cards.length + '장' + (tongs ? ' · 집게 +40%' : '') + '</span></div><div class="fg-salv">';
+      if (!wh.cards.length) h += '<span class="loot-none">분해할 카드가 없다</span>';
+      wh.cards.slice().sort((a, b) => E.cardPower(a) - E.cardPower(b)).slice(0, 40).forEach((c) => {
+        h += '<button type="button" class="fg-item" data-sal-card="' + c.uid + '"><b>' + esc(DB.cards[c.id].name) + '</b><span>' + E.cardPower(c) + '</span><i>◈ ' + E.salvageValue(c, { tongs: tongs }) + '</i></button>';
+      });
+      h += '</div><div class="lo-sec">분해 — 유물 <span>' + wh.relics.length + '개</span></div><div class="fg-salv relics">';
+      if (!wh.relics.length) h += '<span class="loot-none">분해할 유물이 없다</span>';
+      wh.relics.forEach((id) => {
+        const d = DB.relics[id]; if (!d) return;
+        h += '<button type="button" class="fg-item relic" data-sal-relic="' + id + '" style="--rh:' + d.hue + '"><b>' + esc(d.name) + '</b><i>◈ ' + E.relicSalvageValue(id, { tongs: tongs }) + '</i></button>';
+      });
+      h += '</div>';
+      wrap.innerHTML = h;
+      $$('.fu-buy', wrap).forEach((b) => b.addEventListener('click', () => {
+        const k = b.dataset.up, d = DB.D6.forge[k], lv = (meta.forge[k] || 0);
+        if (lv >= d.max) return;
+        const cost = E.forgeCost(k, lv);
+        if (meta.shards < cost) return toast('파편이 부족하다', 'bad');
+        meta.shards -= cost; meta.forge[k] = lv + 1; saveMeta(); AU.sfx('craftOk');
+        toast(d.name + ' Lv ' + (lv + 1), 'good'); draw();
+      }));
+      $$('[data-sal-card]', wrap).forEach((b) => b.addEventListener('click', () => {
+        const i = wh.cards.findIndex((c) => c.uid === b.dataset.salCard);
+        if (i < 0) return;
+        const c = wh.cards[i];
+        const v = E.salvageValue(c, { tongs: wh.relics.indexOf('forgeTongs') >= 0 });
+        if (!confirm(DB.cards[c.id].name + ' 을(를) 분해해 파편 ' + v + '개로? (되돌릴 수 없다)')) return;
+        wh.cards.splice(i, 1); meta.shards += v; saveWarehouse(); AU.sfx('shatter');
+        toast('파편 +' + v, 'good'); draw();
+      }));
+      $$('[data-sal-relic]', wrap).forEach((b) => b.addEventListener('click', () => {
+        const rid = b.dataset.salRelic;
+        const i = wh.relics.indexOf(rid);
+        if (i < 0) return;
+        const v = E.relicSalvageValue(rid, { tongs: wh.relics.indexOf('forgeTongs') >= 0 });
+        if (!confirm(DB.relics[rid].name + ' 을(를) 분해해 파편 ' + v + '개로?')) return;
+        wh.relics.splice(i, 1); meta.shards += v; saveWarehouse(); AU.sfx('shatter');
+        toast('파편 +' + v, 'good'); draw();
+      }));
+    }
+    draw();
+    openModal('대장간 · 분해와 영구 강화', wrap, [{ label: '닫기', primary: true, onClick: closeModal }]);
+  }
+
   function openLoadout(stanceId) {
     const wh = warehouse();
     const unlocked = Math.max(1, wh.unlocked || 1);
+    const order = previewOrder();
     let zone = Math.min(unlocked, Math.max(1, ui.zone || 1));
+    let tab = 'deck';
     const sel = { cards: [], relics: [] };
     const st = DB.stances[stanceId];
     const wrap = document.createElement('div');
     wrap.className = 'lo-panel';
 
-    function selectedCards() {
-      return sel.cards.map((uid) => wh.cards.find((c) => c.uid === uid)).filter(Boolean);
-    }
-    function nextCost(card) {
-      const k = selectedCards().filter((c) => c.id === card.id).length;
-      return E.cardLoadoutCost(card, k);
-    }
-    function cap() { return DB.loadoutCap(zone); }
+    function selectedCards() { return sel.cards.map((uid) => wh.cards.find((c) => c.uid === uid)).filter(Boolean); }
+    function cap() { return DB.loadoutCap(zone, forgeBonus().cap); }
     function used() { return E.loadoutCost({ cards: selectedCards(), relics: sel.relics }); }
 
-    function draw() {
+    function zoneStrip() {
+      return '<div class="lo-route">' + order.map((tid, i) => {
+        const z = i + 1;
+        const zi = DB.zoneInfo(z, order);
+        const on = z === zone;
+        const locked = z > unlocked;
+        return '<button type="button" class="lo-zone' + (on ? ' on' : '') + (locked ? ' locked' : '') + '" data-z="' + z + '" data-zone="' + zi.theme + '"' + (locked ? ' disabled' : '') + '>' +
+          '<span class="lz-n">' + (z === 8 ? 'FINAL' : z) + '</span>' +
+          '<span class="lz-name">' + esc(zi.name) + '</span>' +
+          '<span class="lz-cap">코스트 ' + DB.loadoutCap(z, forgeBonus().cap) + '</span>' +
+          (locked ? '<span class="lz-lock">🔒</span>' : '') + '</button>';
+      }).join('') + '</div>';
+    }
+
+    function envPanel() {
+      const zi = DB.zoneInfo(zone, order);
+      return '<div class="lo-env" data-zone="' + zi.theme + '">' +
+        '<div class="le-head"><b>구역 ' + zone + ' · ' + esc(zi.name) + '</b><span>' + esc(zi.sub) + '</span></div>' +
+        '<p class="le-lore">' + esc(zi.lore) + '</p>' +
+        '<div class="le-rule"><i>◈</i><b>' + esc(zi.env.name) + '</b><span>' + esc(zi.env.text) + '</span></div>' +
+        '<div class="le-meta">적 풀 ' + (zi.pool.length + '종') + ' · 정예 ' + esc((DB.enemies[zi.elite] || {}).name || '') + ' · 보스 ' + esc((DB.bosses[zi.boss] || {}).name || '') + '</div>' +
+        '</div>';
+    }
+
+    function deckTab() {
       const capN = cap(), usedN = used();
       const cards = wh.cards.slice().sort((a, b) => E.cardPower(b) - E.cardPower(a));
-      let h = '';
-      h += '<div class="lo-head" style="--sc:' + st.color + '">' +
-        '<div class="lo-stance"><span class="lo-dot"></span>' + st.name + ' · ' + st.job + '</div>' +
-        '<div class="lo-zones" id="loZones">' + Array.from({ length: unlocked }, (_, i) => i + 1).map((z) =>
-          '<button type="button" class="lo-zone' + (z === zone ? ' on' : '') + '" data-z="' + z + '">구역 ' + z +
-          '<small>' + esc(DB.zoneInfo(z).name) + ' · 코스트 ' + DB.loadoutCap(z) + '</small></button>').join('') + '</div>' +
-        '<div class="lo-cap' + (usedN > capN ? ' over' : '') + '">출격 코스트 <b>' + usedN + '</b> / ' + capN + '</div>' +
+      let h = '<div class="lo-cap' + (usedN > capN ? ' over' : '') + '">출격 코스트 <b>' + usedN + '</b> / ' + capN + '</div>' +
         '<div class="lo-capbar"><i style="width:' + Math.min(100, capN ? usedN / capN * 100 : 0) + '%"></i></div>' +
-        '<p class="lo-note">창고의 개조 카드·유물을 골라 출격에 들고 간다. 사망하면 <b>들고 간 것과 이번 판 전리품을 모두 잃는다</b>. 귀환하면 창고로 돌아온다.</p>' +
-        '</div>';
+        '<p class="lo-note">창고의 개조 카드·유물을 골라 출격에 들고 간다. 사망하면 <b>들고 간 것과 이번 판 전리품을 모두 잃는다</b>. 귀환하면 창고로 돌아온다.</p>';
       if (!cards.length && !wh.relics.length) {
-        h += '<div class="lo-empty">창고가 비어 있다.<br>기본 덱만으로 출격한다 — 살아서 귀환하면 개조한 카드와 유물이 창고에 쌓인다.</div>';
-      } else {
-        if (cards.length) {
-          h += '<div class="lo-sec">보관 카드 <span>' + cards.length + '장</span></div><div class="lo-cards">';
-          cards.forEach((c) => {
-            const on = sel.cards.indexOf(c.uid) >= 0;
-            const d = DB.cards[c.id];
-            const corrupt = !!((c.m.cor || []).length);
-            const selSame = selectedCards().filter((x) => x.id === c.id);
-            const idx = selSame.findIndex((x) => x.uid === c.uid);
-            /* 선택된 카드는 현재 적용 중인 코스트, 미선택 카드는 다음 편성 코스트(중복 편성 +1 반영) */
-            const costShown = on ? E.cardLoadoutCost(c, idx) : E.cardLoadoutCost(c, selSame.length);
-            h += '<button type="button" class="lo-card' + (on ? ' on' : '') + (corrupt ? ' corrupt' : '') + '" data-uid="' + c.uid + '">' +
-              '<span class="lo-ccost">' + costShown + '</span>' +
-              '<span class="lo-cname">' + esc(d.name) + (corrupt ? ' ☠' : '') + '</span>' +
-              '<span class="lo-cpow">전투력 ' + E.cardPower(c) + '</span>' +
-              '<span class="lo-ctext">' + hl(E.cardSignature(c) || '') + '</span>' +
-              '</button>';
-          });
-          h += '</div>';
-        }
-        if (wh.relics.length) {
-          h += '<div class="lo-sec">보관 유물 <span>' + wh.relics.length + '개</span></div><div class="lo-relics">';
-          wh.relics.forEach((id) => {
-            const def = DB.relics[id]; if (!def) return;
-            const on = sel.relics.indexOf(id) >= 0;
-            h += '<button type="button" class="lo-relic' + (on ? ' on' : '') + '" data-rid="' + id + '" style="--rh:' + def.hue + '">' +
-              '<span class="lo-rcoat">' + E.relicLoadoutCost(id) + '</span>' +
-              '<span class="lo-ric">' + RSIG(id) + '</span>' +
-              '<span class="lo-rname">' + esc(def.name) + '</span>' +
-              '<span class="lo-rdesc">' + esc(def.desc) + '</span>' +
-              '</button>';
-          });
-          h += '</div>';
-        }
+        h += '<div class="lo-empty">창고가 비어 있다.<br>기본 덱만으로 출격한다 — 살아서 귀환하면 개조한 카드와 유물이 창고에 쌓인다.<br><b>대장간</b> 탭에서 중복 유물을 분해해 영구 강화를 노릴 수도 있다.</div>';
       }
+      if (cards.length) {
+        h += '<div class="lo-sec">보관 카드 <span>' + cards.length + '장</span></div><div class="lo-cards">';
+        cards.forEach((c) => {
+          const on = sel.cards.indexOf(c.uid) >= 0;
+          const d = DB.cards[c.id];
+          const corrupt = !!((c.m.cor || []).length);
+          const selSame = selectedCards().filter((x) => x.id === c.id);
+          const idx = selSame.findIndex((x) => x.uid === c.uid);
+          const costShown = on ? E.cardLoadoutCost(c, idx) : E.cardLoadoutCost(c, selSame.length);
+          h += '<button type="button" class="lo-card' + (on ? ' on' : '') + (corrupt ? ' corrupt' : '') + (c.m && c.m.awake ? ' awake' : '') + '" data-uid="' + c.uid + '">' +
+            '<span class="lo-ccost">' + costShown + '</span>' +
+            '<span class="lo-cname">' + esc(d.name) + (corrupt ? ' ☠' : '') + (c.m && c.m.awake ? ' ⚡' : '') + '</span>' +
+            '<span class="lo-cpow">전투력 ' + E.cardPower(c) + '</span>' +
+            '<span class="lo-ctext">' + hl(E.cardSignature(c) || '') + '</span>' +
+            '</button>';
+        });
+        h += '</div>';
+      }
+      if (wh.relics.length) {
+        h += '<div class="lo-sec">보관 유물 <span>' + wh.relics.length + '개</span></div><div class="lo-relics">';
+        wh.relics.forEach((id) => {
+          const def = DB.relics[id]; if (!def) return;
+          const on = sel.relics.indexOf(id) >= 0;
+          h += '<button type="button" class="lo-relic' + (on ? ' on' : '') + '" data-rid="' + id + '" style="--rh:' + def.hue + '">' +
+            '<span class="lo-rcoat">' + E.relicLoadoutCost(id) + '</span>' +
+            '<span class="lo-ric">' + RSIG(id) + '</span>' +
+            '<span class="lo-rname">' + esc(def.name) + '</span>' +
+            '<span class="lo-rdesc">' + esc(def.desc) + '</span>' +
+            '</button>';
+        });
+        h += '</div>';
+      }
+      return h;
+    }
+
+    function forgeTab() {
+      const f = forgeState();
+      const tongs = wh.relics.indexOf('forgeTongs') >= 0;
+      let h = '<div class="fg-head"><div class="fg-shards"><span>파편</span><b>' + f.shards + '</b></div>' +
+        '<p>안 쓰는 개조 카드·중복 유물을 <b>분해</b>해 파편으로 바꾸고, 파편으로 <b>영구 강화</b>를 산다. 강화는 모든 출격에 적용된다.</p></div>';
+      h += '<div class="fg-ups">';
+      Object.keys(DB.D6.forge).forEach((k) => {
+        const d = DB.D6.forge[k];
+        const lv = f.lv[k] || 0;
+        const cost = E.forgeCost(k, lv);
+        const maxed = lv >= d.max;
+        h += '<div class="fg-up' + (maxed ? ' maxed' : '') + '"><div class="fu-h"><b>' + d.name + '</b><span>Lv ' + lv + ' / ' + d.max + '</span></div>' +
+          '<div class="fu-d">' + d.desc + '</div>' +
+          '<button type="button" class="fu-buy" data-up="' + k + '"' + (maxed || f.shards < cost ? ' disabled' : '') + '>' +
+          (maxed ? '최대' : '◈ ' + cost) + '</button></div>';
+      });
+      h += '</div>';
+      h += '<div class="lo-sec">분해 — 보관 카드 <span>' + wh.cards.length + '장' + (tongs ? ' · 집게 +40%' : '') + '</span></div><div class="fg-salv">';
+      if (!wh.cards.length) h += '<span class="loot-none">분해할 카드가 없다</span>';
+      wh.cards.slice().sort((a, b) => E.cardPower(a) - E.cardPower(b)).slice(0, 40).forEach((c) => {
+        const v = E.salvageValue(c, { tongs: tongs });
+        h += '<button type="button" class="fg-item" data-sal-card="' + c.uid + '"><b>' + esc(DB.cards[c.id].name) + '</b><span>전투력 ' + E.cardPower(c) + '</span><i>◈ ' + v + '</i></button>';
+      });
+      h += '</div>';
+      h += '<div class="lo-sec">분해 — 보관 유물 <span>' + wh.relics.length + '개</span></div><div class="fg-salv relics">';
+      if (!wh.relics.length) h += '<span class="loot-none">분해할 유물이 없다</span>';
+      wh.relics.forEach((id) => {
+        const d = DB.relics[id]; if (!d) return;
+        const v = E.relicSalvageValue(id, { tongs: tongs });
+        h += '<button type="button" class="fg-item relic" data-sal-relic="' + id + '" style="--rh:' + d.hue + '"><b>' + esc(d.name) + '</b><i>◈ ' + v + '</i></button>';
+      });
+      h += '</div>';
+      return h;
+    }
+
+    function draw() {
+      let h = '<div class="lo-head" style="--sc:' + st.color + '">' +
+        '<div class="lo-stance"><span class="lo-dot"></span>' + st.name + ' · ' + st.job + '</div>' +
+        '<div class="lo-tabs"><button type="button" class="lo-tab' + (tab === 'deck' ? ' on' : '') + '" data-tab="deck">편성</button>' +
+        '<button type="button" class="lo-tab' + (tab === 'forge' ? ' on' : '') + '" data-tab="forge">대장간 <b>' + forgeState().shards + '</b></button></div>' +
+        zoneStrip() + '</div>';
+      h += envPanel();
+      h += '<div class="lo-body">' + (tab === 'deck' ? deckTab() : forgeTab()) + '</div>';
       wrap.innerHTML = h;
-      $$('.lo-zone', wrap).forEach((b) => b.addEventListener('click', () => { zone = parseInt(b.dataset.z, 10); ui.zone = zone; AU.sfx('click'); draw(); }));
+      $$('.lo-zone', wrap).forEach((b) => b.addEventListener('click', () => {
+        if (b.disabled) return;
+        zone = parseInt(b.dataset.z, 10); ui.zone = zone; AU.sfx('click'); draw();
+      }));
+      $$('.lo-tab', wrap).forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; AU.sfx('click'); draw(); }));
       $$('.lo-card', wrap).forEach((b) => b.addEventListener('click', () => {
         const uid = b.dataset.uid;
         const i = sel.cards.indexOf(uid);
@@ -667,6 +845,49 @@
         }
         AU.sfx('click'); draw();
       }));
+      $$('.fu-buy', wrap).forEach((b) => b.addEventListener('click', () => {
+        const k = b.dataset.up;
+        const f = forgeState();
+        const d = DB.D6.forge[k];
+        const lv = f.lv[k] || 0;
+        if (lv >= d.max) return;
+        const cost = E.forgeCost(k, lv);
+        if (f.shards < cost) { toast('파편이 부족하다', 'bad'); return; }
+        meta.shards -= cost;
+        meta.forge[k] = lv + 1;
+        saveMeta(); AU.sfx('craftOk');
+        toast(d.name + ' Lv ' + (lv + 1) + ' — 영구 강화', 'good');
+        draw();
+      }));
+      $$('[data-sal-card]', wrap).forEach((b) => b.addEventListener('click', () => {
+        const uid = b.dataset.salCard;
+        const idx = wh.cards.findIndex((c) => c.uid === uid);
+        if (idx < 0) return;
+        const c = wh.cards[idx];
+        const v = E.salvageValue(c, { tongs: wh.relics.indexOf('forgeTongs') >= 0 });
+        if (!confirm(DB.cards[c.id].name + ' 을(를) 분해해 파편 ' + v + '개로 바꿀까? (되돌릴 수 없다)')) return;
+        wh.cards.splice(idx, 1);
+        const si = sel.cards.indexOf(uid); if (si >= 0) sel.cards.splice(si, 1);
+        meta.shards += v;
+        saveWarehouse(); AU.sfx('shatter');
+        toast('분해 완료 — 파편 +' + v, 'good');
+        draw();
+      }));
+      $$('[data-sal-relic]', wrap).forEach((b) => b.addEventListener('click', () => {
+        const rid = b.dataset.salRelic;
+        const idx = wh.relics.indexOf(rid);
+        if (idx < 0) return;
+        const v = E.relicSalvageValue(rid, { tongs: wh.relics.indexOf('forgeTongs') >= 0 });
+        if (wh.relics.length <= 1 && sel.relics.indexOf(rid) >= 0) { toast('마지막 유물은 분해할 수 없다', 'bad'); return; }
+        if (!confirm(DB.relics[rid].name + ' 을(를) 분해해 파편 ' + v + '개로 바꿀까?')) return;
+        wh.relics.splice(idx, 1);
+        const si = sel.relics.indexOf(rid); if (si >= 0) sel.relics.splice(si, 1);
+        meta.shards += v;
+        if (meta.shards >= 100) meta.ach = meta.ach || {}, meta.ach.smith = meta.ach.smith || Date.now();
+        saveWarehouse(); AU.sfx('shatter');
+        toast('분해 완료 — 파편 +' + v, 'good');
+        draw();
+      }));
     }
     draw();
 
@@ -678,8 +899,9 @@
           cards: selectedCards().slice(0, sel.cards.length).map((c) => ({ uid: c.uid, id: c.id, m: JSON.parse(JSON.stringify(c.m || {})) })),
           relics: sel.relics.slice()
         };
+        const ord = order.slice();
         closeModal();
-        startRun(stanceId, { zone: zone, loadout: lo });
+        startRun(stanceId, { zone: zone, loadout: lo, zoneOrder: ord, forge: forgeBonus() });
       } }
     ]);
   }
@@ -698,14 +920,17 @@
       saveWarehouse();
     }
     const seed = ui.pendingSeed || null;
-    run = E.createRun(seed, stanceId, { zone: zone, loadout: lo });
+    const zoneOrder = (opts.zoneOrder && opts.zoneOrder.length >= 8) ? opts.zoneOrder : previewOrder();
+    run = E.createRun(seed, stanceId, { zone: zone, loadout: lo, zoneOrder: zoneOrder, forge: opts.forge || forgeBonus() });
+    ui.pendingOrder = null;
     ui.log = [];
     ui.hintDone = false;
     ui.hintOpen = false;
     if (ui.hintTimer) { clearTimeout(ui.hintTimer); ui.hintTimer = null; }
     AU.sfx('click');
     go('map');
-    toast(DB.stances[stanceId].name + ' · 구역 ' + zone + (seed ? ' — 시드 ' + DB.seedCode(seed) : '') + ' — 출격', 'good');
+    const zi0 = E.zoneOf(run);
+    toast(DB.stances[stanceId].name + ' · 구역 ' + zone + ' 「' + zi0.name + '」' + (seed ? ' — 시드 ' + DB.seedCode(seed) : '') + ' — 출격', 'good');
     ui.pendingSeed = null;
   }
 
@@ -715,9 +940,10 @@
     if (run.phase !== 'map') { resumePhase(); return; }
     const d = run.dungeon;
     if (!d) { go('title'); return; }
-    const zi = DB.zoneInfo(run.zone || 1);
-    $('#mapActTitle').textContent = '구역 ' + (run.zone || 1);
-    $('#mapActName').textContent = zi.name;
+    const zi = E.zoneOf(run);
+    applyZoneVisuals();
+    $('#mapActTitle').textContent = '구역 ' + (run.zone || 1) + ' · ' + zi.name;
+    $('#mapActName').textContent = zi.lore || zi.sub;
     const ti = E.threatInfo(run);
     const body = $('#mapBody');
     body.innerHTML = '';
@@ -732,6 +958,13 @@
       '<div class="d5t-bar"><i style="width:' + Math.min(100, d.threat / DB.D5.threatStep / DB.D5.threatMaxLv * 100) + '%"></i></div>' +
       '<div class="d5t-next">' + (ti.maxed ? '최대 위협 — 더 이상 오르지 않는다' : '다음 강화까지 ' + ti.nextIn + '칸 · 지금까지 ' + d.threat + '칸 이동') + '</div>';
     body.appendChild(th);
+
+    /* 구역 환경 룰 — 테마마다 전투 계산이 달라진다 */
+    const envBox = document.createElement('div');
+    envBox.className = 'zone-env';
+    envBox.dataset.zone = zi.theme;
+    envBox.innerHTML = '<span class="ze-ic">◈</span><span class="ze-name">' + esc(zi.env.name) + '</span><span class="ze-text">' + esc(zi.env.text) + '</span>';
+    body.appendChild(envBox);
 
     /* 그리드 */
     const grid = document.createElement('div');
@@ -783,7 +1016,9 @@
     body.appendChild(legend);
 
     const banked = (run.deck || []).filter((c) => E.isModified(c)).length;
-    $('#mapFoot').innerHTML = '<span>정리 <b>' + d.roomsCleared + '</b> / ' + d.roomsTotal + ' 방</span> · 체력 <b>' + run.hp + '</b>/' + run.maxHp + ' · 오브 <b>' + run.orbs.length + '</b> · 유물 <b>' + (run.relics || []).length + '</b> · 개조 카드 <b>' + banked + '</b>';
+    $('#mapFoot').innerHTML = '<span>정리 <b>' + d.roomsCleared + '</b> / ' + d.roomsTotal + ' 방</span> · 체력 <b>' + run.hp + '</b>/' + run.maxHp + ' · 오브 <b>' + run.orbs.length + '</b> · 유물 <b>' + (run.relics || []).length + '</b> · 개조 카드 <b>' + banked + '</b>' +
+      (run.blood ? ' · <span class="mf-blood">혈기 <b>' + run.blood + '</b></span>' : '') +
+      (run.stance === 'iron' ? ' · <span class="mf-heat">과열 <b>' + Math.round(run.heat) + '</b></span>' : '');
   }
 
   function pickTile(x, y) {
@@ -813,7 +1048,7 @@
   function pickNode(i) { pickTile(i % DB.D5.size, Math.floor(i / DB.D5.size)); }
 
   function resumePhase() {
-    const map = { battle: 'battle', reward: 'reward', rest: 'rest', shop: 'shop', event: 'event', altar: 'altar', exit: 'exit', endless_choice: 'endless', victory: 'result', dead: 'result', extracted: 'result' };
+    const map = { battle: 'battle', reward: 'reward', rest: 'rest', shop: 'shop', event: 'event', altar: 'altar', exit: 'exit', endless_choice: 'endless', victory: run.ending ? 'ending' : 'result', dead: 'result', extracted: 'result' };
     if (run.phase === 'map') { renderMap(); return; }
     go(map[run.phase] || 'map');
   }
@@ -846,7 +1081,9 @@
     inner.innerHTML =
       '<div class="cost' + (cost === 0 ? ' free' : '') + '">' + cost + '</div>' +
       '<div class="art">' + artImg(DB.cardArt(card.id), 'artimg') + '<span class="sigil">' + DB.sigSvg(def.sig || 'sparkle') + '</span><i class="rar-gem"></i></div>' +
-      '<div class="nameplate"><div class="name">' + esc(def.name) + '</div><div class="type">' + typeLabel + '</div>' + (opts.qte ? '<span class="qte-mark">QTE</span>' : '') + '</div>' +
+      '<div class="nameplate"><div class="name">' + esc(def.name) + '</div><div class="type">' + typeLabel + '</div>' +
+      (card.m && card.m.awake ? '<span class="awake-mark" title="QTE 각성 — 사용 시 QTE 미니게임 · 보너스 배율">⚡각성</span>' : (opts.qte ? '<span class="qte-mark">QTE</span>' : '')) +
+      ((card.m && card.m.mods) ? '<span class="slot-mark">+' + card.m.mods + '</span>' : '') + '</div>' +
       '<div class="desc">' + descHtml + '</div>' +
       '<div class="badges">' + badges + '</div>' +
       '<div class="glow"></div>';
@@ -906,12 +1143,16 @@
     const lb = $('#btnLog');
     if (lb) lb.classList.toggle('on', !!ui.logOpen);
 
-    // 아레나 배경 (보스는 붉은 심연)
+    // 아레나 배경 — 구역 테마 아트
     const tierKey = c.enemies.some((e) => e.isBoss && e.hp > 0) ? 'boss' : (c.enemies.some((e) => e.tier === 'elite' && e.hp > 0) ? 'elite' : 'normal');
+    const ziB = E.zoneOf(run);
+    const artSrc = DB.arenaArt(ziB.art);
     const bg = $('#arenaBg');
-    if (bg.dataset.tier !== tierKey) {
-      bg.style.backgroundImage = 'url("' + DB.arenaArt(tierKey) + '")';
-      bg.dataset.tier = tierKey;
+    const artKey = ziB.theme + ':' + tierKey;
+    if (bg.dataset.tier !== artKey) {
+      bg.style.backgroundImage = 'url("' + artSrc + '")';
+      bg.dataset.tier = artKey;
+      bg.dataset.zone = ziB.theme;
       bg.classList.toggle('boss', tierKey === 'boss');
     }
 
@@ -924,10 +1165,10 @@
       field.classList.toggle('tier-elite', tierKey === 'elite');
       field.style.setProperty('--sc', hst.color);
       field.style.setProperty('--sg', hst.glow);
-      field.style.setProperty('--arena', 'url("' + new URL(DB.arenaArt(tierKey), location.href).href + '")');
+      field.style.setProperty('--arena', 'url("' + new URL(artSrc, location.href).href + '")');
     }
     if (window.Ambient) {
-      window.Ambient.setMood({ tier: tierKey === 'boss' ? 'boss' : (run.endless.on ? 'abyss' : 'wall'), accent: hst.glow });
+      window.Ambient.setMood({ tier: tierKey === 'boss' ? 'boss' : 'wall', accent: ziB.palette.glow, fog: ziB.palette.fog, zone: ziB.theme });
       window.Ambient.start();
     }
 
@@ -950,10 +1191,12 @@
         const S = DB.STATUS[k] || { name: k, cls: '', desc: '' };
         chips.push('<span class="chip ' + S.cls + '" data-kw="' + k + '" data-tip="' + attrTip(S.name + ' ' + e.st[k] + '\n' + S.desc) + '">' + S.name + ' ' + e.st[k] + '</span>');
       });
+      if (e.shell > 0) chips.push('<span class="chip shell" data-kw="shell" data-tip="' + attrTip('껍질 ' + e.shell + '\n피해를 25%만 받는다. 맞을 때마다 1씩 벗겨진다 — 다단히트로 벗겨라.') + '">◈ 껍질 ' + e.shell + '</span>');
+      if (e.gimmick && e.gimmick.counter) chips.push('<span class="chip counter" data-tip="' + attrTip('반격 — 내 공격 ' + e.gimmick.counter + '회마다 반격한다') + '">↺ 반격 ' + (e.counterMade || 0) + '/' + e.gimmick.counter + '</span>');
       const idleDur = (3.2 + (i * 0.7) % 1.6).toFixed(2);
       el.innerHTML = (it ? intentHtml(e, it) : '') +
         '<div class="unit-stack"><div class="unit-ground"></div><div class="unit-fog"></div><div class="sprite" data-key="' + (e.isBoss ? e.key : '') + '" style="--idle-delay:' + (i * .45) + 's;--idle-dur:' + idleDur + 's">' +
-        (DB.enemySprite(e) ? artImg(DB.enemySprite(e), '') : '') + '<span class="sprite-fb">' + DB.sigSvg(e.sig) + '</span></div><div class="unit-shadow"></div></div>' +
+        (e.isBoss && DB.bossSprite(e) ? artImg(DB.bossSprite(e), '') : DB.enemySprite(e) ? artImg(DB.enemySprite(e), '') : '') + '<span class="sprite-fb">' + DB.sigSvg(e.sig) + '</span></div><div class="unit-shadow"></div></div>' +
         '<div class="enemy-plate">' +
         '<div class="enemy-name">' + esc(e.name) + (e.tier === 'boss' ? '<span class="tier">BOSS</span>' : e.tier === 'elite' ? '<span class="tier">ELITE</span>' : '') + '</div>' +
         '<div class="hpbar"><i class="hp-fill" style="width:' + pct + '%"></i><i class="hp-ghost" data-to="' + pct + '" style="width:' + ghostPct + '%"></i><i class="hp-prev"></i><span>' + Math.max(0, e.hp) + ' / ' + e.maxHp + '</span></div>' +
@@ -996,6 +1239,13 @@
       hchips.push('<span class="chip ' + S.cls + '" data-kw="' + k + '" data-tip="' + attrTip(S.name + ' ' + run.st[k] + '\n' + S.desc) + '">' + S.name + ' ' + run.st[k] + '</span>');
     });
     if (run.charge > 0) hchips.push('<span class="chip str">장전 ×' + run.charge + '</span>');
+    if (run.stance === 'blood' && run.blood > 0) hchips.push('<span class="chip bloodres" data-kw="blood" data-tip="' + attrTip('혈기 ' + run.blood + ' / 10\n피격·자해로 쌓인다. 혈기 비례 피해 카드가 증폭되고 6 이상이면 방어무시 혈맥 카드가 열린다.') + '">✚ 혈기 ' + run.blood + '</span>');
+    if (run.stance === 'star') hchips.push('<span class="chip chain" data-kw="chain" data-tip="' + attrTip('공명 체인 ' + (run.chain || 0) + ' / 3\n공격↔기술을 번갈아 내 3에 닿으면 에너지 +1 · 드로우 1.') + '">✦ 체인 ' + (run.chain || 0) + '</span>');
+    if (run.stance === 'iron') {
+      hchips.push('<span class="chip ammo" data-kw="ammo" data-tip="' + attrTip('탄환 ' + run.ammo + '\n공격 카드가 1발 소모해 피해 +7.') + '">▮ 탄환 ' + run.ammo + '</span>');
+      const heat = Math.round(run.heat || 0);
+      hchips.push('<span class="chip heat' + (heat >= 80 ? ' hot' : '') + '" data-kw="heat" data-tip="' + attrTip('과열 ' + heat + ' / 100\n80 이상이면 피해 +30%. 100을 넘기면 다음 턴 과부하(에너지 -1).') + '">♨ ' + heat + '</span>');
+    }
     hero.innerHTML = '<div class="unit-stack"><div class="unit-ground"></div><div class="unit-fog"></div><div class="sprite" style="--idle-delay:0s;--idle-dur:3.8s">' +
       artImg(DB.heroSprite(run.stance), '') + '<span class="sprite-fb">' + DB.sigSvg(hst.sig) + '</span></div><div class="unit-shadow"></div></div>' +
       '<div class="hero-plate"><div class="hero-name">' + hst.name + '</div><div class="hero-chips">' + hchips.join('') + '</div></div>';
@@ -1082,6 +1332,9 @@
       html += '<span class="ian">' + DB.sigSvg('up', 'i-ic') + '<span class="st">' + DB.statusName(s.key) + ' ' + s.v + '</span></span>';
       tip.push('자신에게 ' + DB.statusName(s.key) + ' ' + s.v + ' — ' + (DB.STATUS[s.key] ? DB.STATUS[s.key].desc : ''));
     });
+    if (it.healAll || it.healSelf) { html += '<span class="ian support">' + DB.sigSvg('plus', 'i-ic') + '<span class="n">' + (it.healAll || it.healSelf) + '</span></span>'; tip.push('치유 ' + (it.healAll || it.healSelf) + ' — 먼저 처치하지 않으면 계속 회복한다'); }
+    if (it.blkAll) { html += '<span class="ian support">' + DB.sigSvg('shield', 'i-ic') + '<span class="n">' + it.blkAll + '</span></span>'; tip.push('아군 전체 방어 ' + it.blkAll); }
+    if (it.shellAll || it.shellSelf) { html += '<span class="ian support">◈<span class="n">' + (it.shellAll || it.shellSelf) + '</span></span>'; tip.push('껍질 부여 ' + (it.shellAll || it.shellSelf)); }
     if (!html) html = esc(it.text || '…');
     const kw = [];
     if (it.atk) kw.push(it.pierce ? 'pierce' : 'damage');
@@ -1503,11 +1756,15 @@
     }, ms || (pose === 'attack' ? 640 : 480));
   }
 
-  /* ═══════════════ v5.0 QTE — 고코스트/희귀/타락 카드 한정 손맛 액션 ═══════════════ */
-  const QTE = { active: false, done: false, kind: null, result: null, cb: null, cleanup: null, raf: 0, t0: 0, timeout: 0 };
+  /* ═══════════════ v6.0 QTE — 진짜 손맛 액션 3종 ═══════════════
+   * 혈검: 랜덤 각도 검격 궤적을 따라 긋기 (등급만큼 연격)
+   * 성좌: 3~6점 별자리 룬을 순서대로 이어 긋기
+   * 기갑: 줄어드는 조준 원에 맞춰 1~4연속 리듬 탭
+   */
+  const QTE = { active: false, done: false, kind: null, result: null, cb: null, cleanup: null, raf: 0, timeout: 0, tier: 1, step: 0, total: 1 };
   function qteKindFor(stance) { return stance === 'star' ? 'rune' : stance === 'iron' ? 'aim' : 'slash'; }
   function closeQte() {
-    const el = $('#qte'); if (el) { el.classList.add('hidden'); el.classList.remove('swiping'); }
+    const el = $('#qte'); if (el) { el.classList.add('hidden'); el.classList.remove('swiping'); el.dataset.kind = ''; }
     if (QTE.raf) { try { cancelAnimationFrame(QTE.raf); } catch (e) {} QTE.raf = 0; }
     if (QTE.timeout) { clearTimeout(QTE.timeout); QTE.timeout = 0; }
     if (QTE.cleanup) { try { QTE.cleanup(); } catch (e) {} QTE.cleanup = null; }
@@ -1517,131 +1774,227 @@
     if (!QTE.active || QTE.done) return;
     QTE.done = true; QTE.result = res;
     const msg = $('#qteMsg');
-    if (msg) { msg.textContent = res === 'perfect' ? 'PERFECT  +35%' : 'MISS  -15%'; msg.className = 'qte-msg show ' + res; }
-    AU.sfx(res === 'perfect' ? 'crit' : 'block');
+    const bonus = Math.round(((res === 'perfect' ? (run ? E.qteBonusOf(run, QTE.card) : 1.35) : 0.85) - 1) * 100);
+    if (msg) { msg.textContent = res === 'perfect' ? 'PERFECT  +' + bonus + '%' : 'MISS  ' + bonus + '%'; msg.className = 'qte-msg show ' + res; }
+    AU.sfx(res === 'perfect' ? 'qtePerfect' : 'qteFail');
+    if (res === 'perfect') {
+      cameraPunch('soft');
+      const p = centerOf($('#qteStage'));
+      try {
+        VFX.shockwave(p.x, p.y, { color: '#ffe9a8', r: 160, dur: 520 });
+        VFX.burst(p.x, p.y, { kind: 'star', r: 130, n: 26, rays: 12, dur: 560 });
+      } catch (e) {}
+    }
     const cb = QTE.cb; QTE.cb = null;
-    setTimeout(() => { closeQte(); if (cb) cb(res); }, 360);
+    setTimeout(() => { closeQte(); if (cb) cb(res); }, 420);
   }
+
   function startQte(kind, card, cb) {
     const el = $('#qte'), stage = $('#qteStage');
     if (!el || !stage) { cb('fail'); return; }
     closeQte();
+    const tier = Math.max(1, Math.min(4, E.qteTier(card)));
     QTE.active = true; QTE.done = false; QTE.kind = kind; QTE.result = null; QTE.cb = cb; QTE.cleanup = null;
+    QTE.tier = tier; QTE.step = 0; QTE.card = card;
+    QTE.total = kind === 'slash' ? tier : kind === 'aim' ? tier : 2 + tier;
     stage.innerHTML = '';
+    stage.dataset.kind = kind;
     const def = DB.cards[card.id];
-    $('#qteKind').textContent = kind === 'slash' ? '혈검 · 베기' : kind === 'rune' ? '성좌 · 마법진' : '기갑 · 사격';
-    $('#qteCard').textContent = def.name;
-    $('#qteHint').textContent = kind === 'slash' ? '노란 박자에 맞춰 화면을 좌우로 스와이프 — 베라!'
-      : kind === 'rune' ? '룬 1 → 2 → 3 → 4 순서로 끊지 않고 이어 긋기 (1번에서 시작)'
-      : '원이 줄어들어 목표 테두리에 겹칠 때 탭하라!';
+    const bonus = Math.round((run ? E.qteBonusOf(run, card) : 1.35) * 100) - 100;
+    $('#qteKind').textContent = kind === 'slash' ? '혈검 · 연격' : kind === 'rune' ? '성좌 · 별자리' : '기갑 · 연속 조준';
+    $('#qteCard').textContent = def.name + ' · 등급 ' + tier + (card.m && card.m.awake ? ' ⚡' : '');
+    $('#qteHint').textContent = kind === 'slash'
+      ? '빛나는 궤적을 따라 그어라 — ' + tier + '연격 (PERFECT +' + bonus + '%)'
+      : kind === 'rune'
+        ? '1 → ' + QTE.total + ' 순서로 별을 이어라 — 별자리 ' + QTE.total + '점 (PERFECT +' + bonus + '%)'
+        : '원이 목표 테두리에 닿을 때 탭 — ' + tier + '연속 (PERFECT +' + bonus + '%)';
     const msg = $('#qteMsg'); msg.textContent = ''; msg.className = 'qte-msg';
     el.dataset.kind = kind;
     el.classList.remove('hidden');
-    if (kind === 'slash') qteSlash(stage);
-    else if (kind === 'rune') qteRune(stage);
-    else qteAim(stage, E.cardCost(card) >= 3 ? 2 : 1);
+    el.classList.add('go');
+    setTimeout(() => el.classList.remove('go'), 260);
+    AU.sfx(kind === 'slash' ? 'qteStart' : kind === 'rune' ? 'runeStart' : 'aimStart');
+    if (kind === 'slash') qteSlash(stage, tier);
+    else if (kind === 'rune') qteRune(stage, QTE.total);
+    else qteAim(stage, tier);
   }
-  function qteSlash(stage) {
-    stage.innerHTML = '<div class="q-slash"><div class="q-sl-bar"><i class="q-sl-zone"></i><i class="q-sl-mark" id="qSlMark"></i></div><div class="q-sl-arc"></div><div class="q-sl-swipe">⟵ 스와이프 ⟶</div></div>';
-    const mark = $('#qSlMark'), root = $('#qte');
-    const DUR = 1500, zA = 52, zB = 78;
-    QTE.t0 = performance.now();
-    const loop = () => {
-      if (QTE.done) return;
-      const p = (performance.now() - QTE.t0) / DUR * 100;
-      if (mark) mark.style.left = Math.min(104, p) + '%';
-      if (p > 108) { qteFinish('fail'); return; }
-      QTE.raf = requestAnimationFrame(loop);
-    };
-    QTE.raf = requestAnimationFrame(loop);
-    let down = false, sx = 0;
-    const onDown = (e) => { down = true; sx = e.clientX; root.classList.add('swiping'); };
-    const onMove = (e) => {
-      if (!down || QTE.done) return;
-      if (Math.abs(e.clientX - sx) >= 84) {
-        const p = (performance.now() - QTE.t0) / DUR * 100;
-        down = false;
-        qteFinish(p >= zA && p <= zB ? 'perfect' : 'fail');
-      }
-    };
-    const onUp = () => { down = false; root.classList.remove('swiping'); };
-    root.addEventListener('pointerdown', onDown);
-    root.addEventListener('pointermove', onMove);
-    root.addEventListener('pointerup', onUp);
-    root.addEventListener('pointercancel', onUp);
-    QTE.cleanup = () => { root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp); };
-  }
-  function qteRune(stage) {
-    const pts = [[28, 30], [72, 30], [72, 72], [28, 72]];
-    stage.innerHTML = '<div class="q-rune"><svg class="q-rune-lines" id="qRuneSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>' +
-      pts.map((p, i) => '<div class="q-rune-dot" data-n="' + (i + 1) + '" style="left:' + p[0] + '%;top:' + p[1] + '%"><span>' + (i + 1) + '</span></div>').join('') + '</div>';
+
+  /* ── 혈검: 랜덤 각도 연속 검격 궤적 ── */
+  function qteSlash(stage, count) {
     const root = $('#qte');
-    const dots = $$('.q-rune-dot', stage);
-    const svg = $('#qRuneSvg');
-    const wrapEl = stage.querySelector('.q-rune');
+    stage.innerHTML = '<div class="q-sl2"><div class="qs-stage" id="qsStage"><div class="qs-clock" id="qsClock"></div></div>' +
+      '<div class="qs-pips">' + Array.from({ length: count }, (_, i) => '<i data-p="' + i + '"></i>').join('') + '</div>' +
+      '<div class="qs-tip">궤적 방향으로 스와이프</div></div>';
+    const box = $('#qsStage');
+    const pips = $$('.qs-pips i', stage);
+    const clock = $('#qsClock');
+    let step = 0;
+    let lineEl = null, dir = { x: 1, y: 0 }, len = 0, ox = 0, oy = 0, t0 = 0;
+    const DUR = 1250;
+
+    function newLine() {
+      if (QTE.done) return;
+      step++;
+      if (step > count) { qteFinish('perfect'); return; }
+      const r = box.getBoundingClientRect();
+      const cx = r.width / 2, cy = r.height / 2;
+      const base = [-90, -50, 0, 45, 90, 135, 180, 225, 270].map((d) => d * Math.PI / 180);
+      const ang = base[Math.floor(Math.random() * base.length)] + (Math.random() - .5) * 0.34;
+      len = Math.min(r.width, r.height) * 0.62;
+      ox = cx - Math.cos(ang) * len / 2;
+      oy = cy - Math.sin(ang) * len / 2;
+      dir = { x: Math.cos(ang), y: Math.sin(ang) };
+      if (lineEl) lineEl.remove();
+      lineEl = document.createElement('div');
+      lineEl.className = 'qs-line';
+      lineEl.style.left = ox + 'px';
+      lineEl.style.top = oy + 'px';
+      lineEl.style.width = len + 'px';
+      lineEl.style.transform = 'rotate(' + (ang * 180 / Math.PI).toFixed(1) + 'deg)';
+      lineEl.innerHTML = '<i class="qs-spark"></i><i class="qs-dot"></i><i class="qs-head"></i>';
+      box.appendChild(lineEl);
+      t0 = performance.now();
+      if (pips[step - 1]) pips[step - 1].classList.add('now');
+      AU.sfx('qteSlash');
+    }
+    function tick() {
+      if (QTE.done) return;
+      const p = (performance.now() - t0) / DUR;
+      if (clock) clock.style.width = Math.max(0, 100 - p * 100) + '%';
+      if (p >= 1) { qteFinish('fail'); return; }
+      QTE.raf = requestAnimationFrame(tick);
+    }
+    let down = false, sx = 0, sy = 0;
+    const onDown = (e) => { down = true; sx = e.clientX; sy = e.clientY; e.preventDefault(); };
+    const onUp = (e) => {
+      if (!down || QTE.done) return;
+      down = false;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 34) { return; }
+      const dot = (dx * dir.x + dy * dir.y) / dist;
+      if (dot < 0.78) { qteFinish('fail'); return; }
+      if (lineEl) { lineEl.classList.add('cut'); }
+      if (pips[step - 1]) { pips[step - 1].classList.remove('now'); pips[step - 1].classList.add('ok'); }
+      AU.sfx('metalSlash');
+      const p = centerOf(box);
+      try { VFX.slash(p.x + (Math.random() - .5) * 80, p.y + (Math.random() - .5) * 60, { color: '#ffe0e6', color2: '#ff2e52', r: 120 }); } catch (err) {}
+      if (step >= count) { setTimeout(() => qteFinish('perfect'), 90); return; }
+      setTimeout(newLine, 110);
+    };
+    box.addEventListener('pointerdown', onDown);
+    box.addEventListener('pointerup', onUp);
+    box.addEventListener('pointercancel', () => { down = false; });
+    QTE.cleanup = () => {
+      box.removeEventListener('pointerdown', onDown);
+      box.removeEventListener('pointerup', onUp);
+    };
+    newLine();
+    QTE.raf = requestAnimationFrame(tick);
+  }
+
+  /* ── 성좌: 별자리 룬 잇기 (3~6점) ── */
+  function qteRune(stage, n) {
+    stage.innerHTML = '<div class="q-rune2"><svg class="qr-svg" id="qrSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><div class="qr-dots" id="qrDots"></div><div class="qr-tip">1번 별부터 순서대로 이어라</div></div>';
+    const wrapEl = $('.q-rune2', stage);
+    const dotsBox = $('#qrDots');
+    const svg = $('#qrSvg');
+    const root = $('#qte');
+    const pts = [];
+    const cx = 50, cy = 50;
+    const radii = [30, 36, 26, 33, 38, 27];
+    for (let i = 0; i < n; i++) {
+      const base = (-90 + i * (360 / n)) * Math.PI / 180;
+      const jitter = (Math.random() - .5) * 0.5;
+      const rr = radii[i % radii.length];
+      pts.push([cx + Math.cos(base + jitter) * rr, cy + Math.sin(base + jitter) * rr]);
+    }
+    dotsBox.innerHTML = pts.map((p, i) => '<button type="button" class="qr-dot" data-n="' + (i + 1) + '" style="left:' + p[0] + '%;top:' + p[1] + '%"><span>' + (i + 1) + '</span></button>').join('');
+    const dots = $$('.qr-dot', stage);
     let step = 0, down = false;
-    const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.max(r.width, r.height) / 2 }; };
-    const hitDot = (x, y) => {
-      if (step >= 4) return false;
-      const c = center(dots[step]);
-      return Math.hypot(x - c.x, y - c.y) <= c.r * 1.4;
-    };
-    const light = (i) => {
-      dots[i].classList.add('lit');
+    function center(el) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.max(r.width, r.height) / 2 }; }
+    function hit(idx, x, y) {
+      const c = center(dots[idx]);
+      return Math.hypot(x - c.x, y - c.y) <= Math.max(26, c.r * 1.5);
+    }
+    function drawLine(i) {
       const r = wrapEl.getBoundingClientRect();
-      const c = center(dots[i]);
-      const px = (c.x - r.left) / r.width * 100, py = (c.y - r.top) / r.height * 100;
-      let s = '<circle cx="' + px + '" cy="' + py + '" r="1.5" class="q-rune-node"/>';
-      if (i > 0) {
-        const p0 = pts[i - 1];
-        /* 이전 점 좌표 재계산 (wrapEl 기준 %) */
-        const c0 = center(dots[i - 1]);
-        const x0 = (c0.x - r.left) / r.width * 100, y0 = (c0.y - r.top) / r.height * 100;
-        s = '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + px + '" y2="' + py + '" class="q-rune-line"/>' + s;
-      }
-      svg.insertAdjacentHTML('beforeend', s);
-    };
-    const advance = () => { light(step); step++; if (step >= 4) qteFinish('perfect'); };
+      const c1 = center(dots[i]), c0 = center(dots[i - 1]);
+      const x1 = (c1.x - r.left) / r.width * 100, y1 = (c1.y - r.top) / r.height * 100;
+      const x0 = (c0.x - r.left) / r.width * 100, y0 = (c0.y - r.top) / r.height * 100;
+      svg.insertAdjacentHTML('beforeend', '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x1 + '" y2="' + y1 + '" class="qr-line"/>');
+    }
+    function advance() {
+      if (QTE.done) return;
+      dots[step].classList.add('lit');
+      AU.sfx('runeNote' + Math.min(6, step + 1));
+      if (step > 0) drawLine(step);
+      step++;
+      if (step >= n) { setTimeout(() => qteFinish('perfect'), 120); return; }
+      dots[step].classList.add('next');
+    }
     const onDown = (e) => {
       if (QTE.done) return;
-      if (!hitDot(e.clientX, e.clientY)) { qteFinish('fail'); return; }
+      if (!hit(step, e.clientX, e.clientY)) {
+        /* 오인식 방지 — 살짝 빗나가면 다음 별을 다시 노리게 둔다 */
+        const near = dots.findIndex((d, i) => i > step && hit(i, e.clientX, e.clientY));
+        if (near === step + 1) { step = near; down = true; advance(); }
+        return;
+      }
       down = true; advance();
     };
     const onMove = (e) => {
-      if (!down || QTE.done || step >= 4) return;
-      if (hitDot(e.clientX, e.clientY)) advance();
+      if (!down || QTE.done || step >= n) return;
+      if (hit(step, e.clientX, e.clientY)) advance();
     };
-    const onUp = () => { if (down && !QTE.done && step < 4) qteFinish('fail'); down = false; };
+    const onUp = () => { down = false; };
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerup', onUp);
     root.addEventListener('pointercancel', onUp);
-    QTE.cleanup = () => { root.removeEventListener('pointerdown', onDown); root.removeEventListener('pointermove', onMove); root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp); };
-    QTE.timeout = setTimeout(() => { if (!QTE.done) qteFinish('fail'); }, 5000);
+    QTE.cleanup = () => {
+      root.removeEventListener('pointerdown', onDown);
+      root.removeEventListener('pointermove', onMove);
+      root.removeEventListener('pointerup', onUp);
+      root.removeEventListener('pointercancel', onUp);
+    };
+    dots[0].classList.add('next');
+    QTE.timeout = setTimeout(() => { if (!QTE.done) qteFinish('fail'); }, 2200 + n * 900);
   }
+
+  /* ── 기갑: 연속 조준 원 ── */
   function qteAim(stage, count) {
-    stage.innerHTML = '<div class="q-aim"><div class="q-aim-target"></div><div class="q-aim-ring" id="qAimRing"></div><div class="q-aim-n" id="qAimN">' + count + ' HIT</div></div>';
-    const root = $('#qte'), ring = $('#qAimRing');
-    const R0 = 78, Rt = 22, TOL = 13, DUR = 950;
-    let hit = 0, t0 = performance.now(), rNow = R0;
-    const loop = () => {
+    stage.innerHTML = '<div class="q-aim2"><div class="qa-ring-target"></div><div class="qa-ring" id="qaRing"></div><div class="qa-core"></div>' +
+      '<div class="qa-pips">' + Array.from({ length: count }, (_, i) => '<i data-p="' + i + '"></i>').join('') + '</div>' +
+      '<div class="qa-num" id="qaNum">1 / ' + count + '</div><div class="qa-tip">목표 테두리에 겹칠 때 탭</div></div>';
+    const root = $('#qte'), ring = $('#qaRing'), num = $('#qaNum');
+    const pips = $$('.qa-pips i', stage);
+    const R0 = 96, Rt = 30, TOL = 17, DUR = 980;
+    let hitN = 0, t0 = performance.now(), rNow = R0;
+    function tick() {
       if (QTE.done) return;
       const p = (performance.now() - t0) / DUR;
-      rNow = R0 - R0 * p;
+      rNow = R0 - (R0 + 6) * p;
       if (ring) { ring.style.width = Math.max(0, rNow) * 2 + 'px'; ring.style.height = Math.max(0, rNow) * 2 + 'px'; }
-      if (p > 1.12) { qteFinish('fail'); return; }
-      QTE.raf = requestAnimationFrame(loop);
-    };
-    QTE.raf = requestAnimationFrame(loop);
+      if (p > 1.08) { qteFinish('fail'); return; }
+      QTE.raf = requestAnimationFrame(tick);
+    }
+    QTE.raf = requestAnimationFrame(tick);
     const onTap = () => {
       if (QTE.done) return;
       if (Math.abs(rNow - Rt) <= TOL) {
-        hit++;
-        AU.sfx('hit');
-        const nn = $('#qAimN'); if (nn) nn.textContent = (count - hit) + ' HIT';
-        if (hit >= count) { qteFinish('perfect'); return; }
+        hitN++;
+        if (pips[hitN - 1]) pips[hitN - 1].classList.add('ok');
+        AU.sfx('qteAim' + Math.min(4, hitN));
+        const p = centerOf(root);
+        try { VFX.impact(p.x, p.y, { color: '#ffd479', r: 60, n: 10 }); } catch (e) {}
+        if (hitN >= count) { qteFinish('perfect'); return; }
+        if (num) num.textContent = (hitN + 1) + ' / ' + count;
         t0 = performance.now(); rNow = R0;
-      } else qteFinish('fail');
+      } else {
+        AU.sfx('block');
+        qteFinish('fail');
+      }
     };
     root.addEventListener('pointerdown', onTap);
     QTE.cleanup = () => root.removeEventListener('pointerdown', onTap);
@@ -1691,10 +2044,25 @@
       VFX.trail(from.x, from.y - 10, to.x, to.y, { color: col, color2: DB.stances[run.stance].glow, dur: 380, bend: -70 });
     }
     ui.selected = null; ui.targeting = null; ui.hoverCard = null; hideTargetLayer(); clearHpPreview();
-    AU.sfx('whoosh'); AU.sfx('play');
+    AU.sfx('whoosh'); AU.sfx(isAtk ? (run.stance === 'iron' ? 'gunshot' : run.stance === 'star' ? 'play' : 'metalSlash') : 'play');
     renderBattle();
     setHeroPose('attack', 600);
+    lungeHero(isAtk, tgt !== undefined && tgt !== null);
     playEvents(r.ev, null, 130);
+  }
+
+  /* 공격 모션 — 전진 돌진 + 무기 궤적 잔상 */
+  function lungeHero(isAtk, towardEnemy) {
+    const hero = $('#hero');
+    if (!hero || settings().perf === 'low') return;
+    const dir = towardEnemy ? 1 : 1;
+    hero.style.setProperty('--lunge-x', (28 * dir) + 'px');
+    hero.classList.remove('lunge'); void hero.offsetWidth; hero.classList.add('lunge');
+    setTimeout(() => hero.classList.remove('lunge'), 380);
+    if (isAtk) {
+      const sp = $('#hero .sprite');
+      if (sp) { sp.classList.remove('weapon-trail'); void sp.offsetWidth; sp.classList.add('weapon-trail'); setTimeout(() => sp.classList.remove('weapon-trail'), 520); }
+    }
   }
 
   function evDelay(ev) {
@@ -1803,17 +2171,56 @@
       }
       case 'qte': {
         if (ev.res === 'perfect') {
-          ui.log.push('★ PERFECT — QTE 보너스 +35%');
+          const pc = Math.round(((ev.mul || 1.35) - 1) * 100);
+          ui.log.push('★ PERFECT — QTE 보너스 +' + pc + '%');
           flash('rgba(255,220,140,.32)');
           cameraPunch('soft');
           const p = centerOf($('#hero .sprite'));
-          popup('PERFECT +35%', p.x, p.y - 74, 'qte-pop perfect', 1100);
+          popup('PERFECT +' + pc + '%', p.x, p.y - 74, 'qte-pop perfect', 1100);
         } else {
           ui.log.push('MISS — QTE 패널티 -15%');
           const p = centerOf($('#hero .sprite'));
           popup('MISS -15%', p.x, p.y - 74, 'qte-pop miss', 950);
         }
         renderBattleLog();
+        break;
+      }
+      case 'counter': {
+        AU.sfx('counter');
+        const p = centerOf($('#hero .sprite'));
+        popup('반격!', p.x + 40, p.y - 60, 'counter-pop', 1000);
+        ui.log.push(ev.name + ' 반격 — ' + ev.real + ' 피해');
+        renderBattleLog();
+        break;
+      }
+      case 'heat': {
+        AU.sfx(ev.v > 0 ? 'heatUp' : 'coolDown');
+        const p = centerOf($('#hero .sprite'));
+        popup((ev.v > 0 ? '♨ +' : '♨ ') + ev.v, p.x - 48, p.y - 50, 'heat-pop' + (ev.value >= 80 ? ' hot' : ''), 900);
+        renderBattle();
+        break;
+      }
+      case 'ammo': {
+        AU.sfx('reload');
+        const p = centerOf($('#hero .sprite'));
+        popup('▮ 탄환 ' + (ev.v > 0 ? '+' + ev.v : ev.v), p.x + 44, p.y - 44, 'ammo-pop', 900);
+        renderBattle();
+        break;
+      }
+      case 'blood': {
+        AU.sfx('bloodGush');
+        const p = centerOf($('#hero .sprite'));
+        popup('✚ 혈기 ' + (ev.v > 0 ? '+' + ev.v : ev.v), p.x - 40, p.y - 34, 'blood-pop', 950);
+        renderBattle();
+        break;
+      }
+      case 'chain': {
+        AU.sfx('chain' + Math.min(3, ev.v || 1));
+        if (ev.v >= 2) {
+          const p = centerOf($('#hero .sprite'));
+          popup('체인 ×' + ev.v, p.x + 36, p.y - 64, 'chain-pop' + (ev.v >= 3 ? ' max' : ''), 950);
+        }
+        renderBattle();
         break;
       }
       case 'dmg': {
@@ -1823,11 +2230,15 @@
           const el = enemyEl(ev.idx);
           const heavy = !!ev.crit || ev.v >= 16;
           if (ev.relic) { VFX.impact(p.x, p.y, { color: '#ffb07a', r: 56, n: 12 }); }
+          else if (ev.shell) { VFX.impact(p.x, p.y, { color: '#c9a6ff', r: 60, n: 14 }); AU.sfx('shellCrack'); }
           else hitVfxForEnemy(p, heavy);
-          AU.sfx(ev.crit ? 'crit' : 'hit');
+          AU.sfx(ev.crit ? 'crit' : heavy ? 'heavyHit' : 'hit');
           if (el) {
             el.classList.add('hit');
             restartClass(el, heavy ? 'knock-hard' : 'knock', heavy ? 520 : 380);
+            if (settings().perf !== 'low') { restartClass(el, 'squash', 280); }
+            const img = el.querySelector('.sprite img');
+            if (img && settings().perf !== 'low') { img.classList.add('hitflash'); setTimeout(() => img.classList.remove('hitflash'), 110); }
             setTimeout(() => el.classList.remove('hit'), 340);
           }
           if (run.combat.enemies[ev.idx] && run.combat.enemies[ev.idx].isBoss) setEnemyPose(ev.idx, 'hit', 480);
@@ -1885,10 +2296,33 @@
       }
       case 'heal': {
         AU.sfx('heal');
+        if (ev.side === 'foe') {
+          const p = enemyCenter(ev.idx);
+          popup('+' + ev.v, p.x, p.y - 34, 'heal', 1000);
+          VFX.sparkle(p.x, p.y - 10, { color: '#a8ffd8', r: 40, n: 6 });
+          ui.log.push((run.combat.enemies[ev.idx] ? run.combat.enemies[ev.idx].name : '적') + ' 체력 +' + ev.v + (ev.support ? ' (서포터)' : ''));
+          renderBattleLog();
+          break;
+        }
         const p = centerOf($('#hero .sprite'));
         popup('+' + ev.v, p.x, p.y - 30, 'heal', 1000);
         VFX.sparkle(p.x, p.y - 10, { color: '#a8ffd8', r: 40, n: 6 });
         renderTopbar();
+        break;
+      }
+      case 'burnTick': {
+        const poison = !!ev.poison;
+        const col = poison ? '#8fe39a' : '#ff8a3c';
+        if (ev.side === 'foe') {
+          const p = enemyCenter(ev.idx);
+          VFX.embers(p.x, p.y + 10, { color: col, n: 12, r: 60, dur: 700 });
+          popup((poison ? '중독 ' : '화상 ') + ev.v, p.x - 30, p.y - 46, 'bleedt', 950);
+        } else {
+          const p = centerOf($('#hero .sprite'));
+          VFX.embers(p.x, p.y + 10, { color: col, n: 10, r: 50, dur: 700 });
+          popup((poison ? '중독 ' : '화상 ') + ev.v, p.x - 36, p.y - 30, 'dmg hurt', 950);
+          renderTopbar();
+        }
         break;
       }
       case 'hpx': {
@@ -1995,7 +2429,11 @@
       AU.sfx('fanfare');
       flash('rgba(255,220,140,.9)');
       particles(60, window.innerWidth / 2, window.innerHeight * .42, '#ffd479');
-      banner('BOSS SLAIN', run.combat.enemies[0].name, 'rgba(255,220,140,.34)');
+      banner(run.ending ? 'TRUE ENDING' : 'BOSS SLAIN', run.combat.enemies[0].name, 'rgba(255,220,140,.34)');
+      if (run.ending) {
+        setTimeout(() => { ui.resolving = false; concludeSortie('ending'); }, 2200);
+        return;
+      }
       setTimeout(() => { ui.resolving = false; go('reward'); }, 1500);
     } else {
       setTimeout(() => { ui.resolving = false; go('reward'); }, 420);
@@ -2379,6 +2817,28 @@
     $('#endlessStat').innerHTML = '현재 ' + (run.endless.depth || 0) + '층 · 최고 기록 ' + Math.max(meta.bestEndless, run.endless.depth) + '층<br>체력 ' + run.hp + '/' + run.maxHp + ' · 오브 ' + run.orbs.length + '개 · 유물 ' + (run.relics || []).length + '개';
   }
 
+  /* ═══════════════ 진엔딩 · 명예의 전당 ═══════════════ */
+  function renderEnding() {
+    if (!run) { go('title'); return; }
+    const st = run.stats;
+    const txt = $('#endingText');
+    if (txt) txt.innerHTML = '여덟 구역을 지나 공허의 심장을 멎게 했다.<br>' +
+      '네가 벼린 <b>' + (run.deck.length) + '장</b>의 카드 중 <b>' + (run.deck.filter((c) => c.m && c.m.awake).length) + '장</b>이 각성했고, ' +
+      '오브 <b>' + st.orbsUsed + '개</b>로 이 세계의 규칙을 다시 썼다.<br>심연은 잠시 멎었지만, 주간 시드와 무한 심연은 남아 있다.';
+    if ($('#endingStats')) $('#endingStats').innerHTML = [
+      ['도달 구역', '8 / 8'], ['처치', st.kills], ['보스', st.bosses], ['개조', st.orbsUsed],
+      ['각성 카드', run.deck.filter((c) => c.m && c.m.awake).length], ['QTE PERFECT', (st.qtePerfect || 0) + ' / ' + (st.qte || 0)],
+      ['총 피해', st.damage], ['시드', DB.seedCode(run.seed)]
+    ].map(([k, v]) => '<div class="es-item"><b>' + v + '</b><span>' + k + '</span></div>').join('');
+    const hall = meta.hall || [];
+    if ($('#hall')) $('#hall').innerHTML = hall.length ? hall.slice(0, 8).map((h, i) => {
+      const d = new Date(h.at);
+      const when = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      return '<div class="hall-row"><span class="hr-n">' + (i + 1) + '</span><span class="hr-st">' + esc(DB.stances[h.stance] ? DB.stances[h.stance].name : h.stance) + '</span>' +
+        '<span class="hr-seed">' + esc(h.seed) + '</span><span class="hr-turns">개조 ' + h.orbs + ' · 각성 ' + (h.awake || 0) + '</span><span class="hr-at">' + when + '</span></div>';
+    }).join('') : '<div class="empty-note">첫 진엔딩이다 — 이 기록이 전당의 1호가 된다.</div>';
+  }
+
   /* ═══════════════ 결과 ═══════════════ */
 
   /* 최근 런 전적 — 최대 20개 (출격 결산에서 1회만) */
@@ -2406,7 +2866,7 @@
     if (run.__concluded && ui.screen === 'result') return;
     run.__concluded = true;
     if (outcome === 'dead') E.markDeath(run);
-    else if (!run.extract) E.extractRun(run, outcome === 'boss' ? 'boss' : 'exit');
+    else if (!run.extract) E.extractRun(run, outcome === 'boss' || outcome === 'ending' ? 'boss' : 'exit');
     /* 창고 정산 — 귀환 시에만 전리품 합치기 (편성 카드는 출격 순간 이미 창고에서 빠졌다) */
     if (outcome !== 'dead' && !run.__banked) {
       run.__banked = true;
@@ -2418,9 +2878,19 @@
     if (ok) meta.clears = (meta.clears || 0) + 1;
     meta.runsByStance[run.stance] = (meta.runsByStance[run.stance] || 0) + 1;
     if (ok) meta.clearsByStance[run.stance] = (meta.clearsByStance[run.stance] || 0) + 1;
-    if (outcome === 'boss') {
+    if (outcome === 'boss' || outcome === 'ending') {
       meta.bestClear = true;
-      if ((run.zone || 1) > 3) meta.bestEndless = Math.max(meta.bestEndless || 0, (run.zone || 1) - 3);
+      if ((run.zone || 1) > 8) meta.bestEndless = Math.max(meta.bestEndless || 0, (run.zone || 1) - 8);
+    }
+    if (outcome === 'ending') {
+      meta.hall = meta.hall || [];
+      meta.hall.unshift({
+        at: Date.now(), stance: run.stance, seed: DB.seedCode(run.seed),
+        orbs: run.stats.orbsUsed || 0, awake: run.deck.filter((c) => c.m && c.m.awake).length,
+        turns: run.stats.cardsPlayed || 0, kills: run.stats.kills || 0
+      });
+      meta.hall = meta.hall.slice(0, 30);
+      meta.trueEnd = (meta.trueEnd || 0) + 1;
     }
     recordHistory(outcome);
     run.earned.forEach((id) => { if (DB.achievements[id] && !meta.ach[id]) meta.ach[id] = Date.now(); });
@@ -2438,8 +2908,8 @@
     saveMeta();
     try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
     ui.resolving = false;
-    go('result');
-    if (outcome === 'boss') {
+    go(outcome === 'ending' ? 'ending' : 'result');
+    if (outcome === 'boss' || outcome === 'ending') {
       AU.sfx('fanfare');
       flash('rgba(255,220,140,.9)');
       particles(70, window.innerWidth / 2, window.innerHeight * .4, '#ffd479');
@@ -2675,7 +3145,10 @@
     right.className = 'cd-info';
     right.innerHTML =
       '<div class="cd-name">' + esc(d.name) + '<span class="cd-rar">' + (RARITY[rarity] || '') + '</span></div>' +
-      '<div class="cd-meta"><span>코스트 ' + cost + '</span><span>' + (d.type === 'attack' ? '공격' : '기술') + '</span><span>' + esc(stance) + '</span>' + (d.exhaust ? '<span>소멸</span>' : '') + '</div>' +
+      '<div class="cd-meta"><span>코스트 ' + cost + '</span><span>' + (d.type === 'attack' ? '공격' : d.type === 'curse' ? '방해' : '기술') + '</span><span>' + esc(stance) + '</span>' + (d.exhaust ? '<span>소멸</span>' : '') + (d.retain ? '<span>보류</span>' : '') + (d.innate ? '<span>선천</span>' : '') + '</div>' +
+      '<div class="cd-qte' + (card.m && card.m.awake ? ' awake' : '') + '">' +
+        '<b>⚡ QTE ' + (card.m && card.m.awake ? '각성 — 등급 ' + E.qteTier(card) + ' · 보너스 +' + Math.round(((card.m.qteBonus || 0)) * 100) + '%' : (E.isQteCard(run, card) ? '발동 (고코스트·희귀)' : '미발동')) + '</b>' +
+        '<span>개조 슬롯 ' + ((card.m && card.m.mods) || 0) + ' / ' + DB.MOD_SLOTS + ' — 2회 이상 바르면 각성</span></div>' +
       '<div class="cd-block"><h4>현재 수치</h4><p>' + DB.describe(card).map(hl).join('<br>') + '</p></div>' +
       '<div class="cd-block"><h4>오브 개조 이력</h4>' + cardHistoryHtml(card) + '</div>' +
       '<div class="cd-block"><h4>키워드 · 규칙</h4>' + (kws.length ? '<div class="cd-kws">' + kws.map((id) => kwTipHtml(id, true)).join('') + '</div>' : '<div class="cd-empty">이 카드에 특수 키워드는 없다.</div>') + '</div>';
@@ -2791,6 +3264,12 @@
     if (!type) {
       const counts = {};
       run.orbs.forEach((o) => { counts[o.type] = (counts[o.type] || 0) + 1; });
+      const m0 = card.m || {};
+      const slotLine = document.createElement('div');
+      slotLine.className = 'craft-rules';
+      slotLine.innerHTML = '<div><b>개조 슬롯</b> ' + (m0.mods || 0) + ' / ' + DB.MOD_SLOTS + ' · <b>QTE</b> ' + (m0.awake ? '⚡ 각성 (등급 ' + E.qteTier(card) + ')' : (E.isQteCard(run, card) ? '발동' : '미발동')) + '</div>' +
+        '<p>오브를 <b>2회 이상</b> 바르면 이 카드가 <b>QTE 각성</b>해 사용 시 미니게임이 열리고 보너스 배율을 얻는다.<br>각성의 오브는 즉시 각성, 연마의 오브는 슬롯과 QTE 보너스를 높인다.</p>';
+      body.appendChild(slotLine);
       if (!Object.keys(counts).length) {
         body.appendChild(notebox('보유한 오브가 없다. 전투 보상·상점·대장간에서 획득하자.'));
         openModal('개조', body, [{ label: '닫기', onClick: closeModal }]);
@@ -2807,6 +3286,10 @@
         opts.appendChild(b);
       });
       body.appendChild(opts);
+      const rules = document.createElement('div');
+      rules.className = 'craft-orbrules';
+      rules.innerHTML = DB.ORB_IDS.map((id) => '<span data-tip="' + attrTip(DB.orbs[id].name + '\n' + DB.orbs[id].desc) + '" style="--h:' + DB.orbs[id].hue + '">' + DB.orbs[id].name.replace('의 오브', '') + '</span>').join('');
+      body.appendChild(rules);
       openModal('어떤 오브를 바를까', body, [{ label: '닫기', onClick: closeModal }], true);
       return;
     }
@@ -2817,6 +3300,11 @@
     head.style.cssText = 'font-size:12px;color:var(--muted);text-align:center;margin-top:4px';
     head.textContent = def.name + ' — ' + def.desc;
     body.appendChild(head);
+    const mq = card.m || {};
+    const qteNow = document.createElement('div');
+    qteNow.className = 'craft-qte' + ((mq.mods || 0) + 1 >= DB.AWAKEN_AT && !mq.awake ? ' willawake' : mq.awake ? ' awake' : '');
+    qteNow.innerHTML = (mq.awake ? '⚡ 이미 QTE 각성 — 등급 ' + E.qteTier(card) : ((mq.mods || 0) + 1 >= DB.AWAKEN_AT ? '⚡ 이 개조로 QTE 각성된다!' : '개조 ' + ((mq.mods || 0) + 1) + '/' + DB.AWAKEN_AT + ' — 2회째에 QTE 각성')) + ' · 슬롯 ' + ((mq.mods || 0) + (type === 'split' ? 0 : 1)) + '/' + DB.MOD_SLOTS;
+    body.appendChild(qteNow);
 
     if (type === 'evolution') {
       const opts = document.createElement('div');
@@ -2836,7 +3324,9 @@
         amplify: '증폭한다 — 무작위 보조효과',
         transmute: '변질한다 — 무작위 속성',
         split: '복제한다 — 이 카드를 1장 더',
-        corrupt: '☠ 타락시킨다 — 사기 옵션 2개 vs 부작용'
+        corrupt: '☠ 타락시킨다 — 사기 옵션 2개 vs 부작용',
+        awaken: '⚡ 각성시킨다 — QTE 등급 +1 · 보너스 +10%',
+        refine: '◈ 연마한다 — 슬롯 +1 · QTE 보너스 +10%'
       };
       const opts = document.createElement('div');
       opts.className = 'craft-opts';
@@ -2939,8 +3429,20 @@
       body.appendChild(notebox(r.jackpot ? '대박 — 부작용 없음!' : '부작용이 붙었다…'));
     } else {
       const names = { dmg: '진화 — 피해 +3', blk: '진화 — 방어 +3', cost: '진화 — 코스트 -1' };
-      const orbLabel = type === 'amplify' ? '증폭 — ' : type === 'transmute' ? '변질 — ' : '';
-      body.appendChild(notebox(r.name ? orbLabel + r.name : (names[r.effect] || '개조 완료')));
+      const orbLabel = type === 'amplify' ? '증폭 — ' : type === 'transmute' ? '변질 — ' : type === 'refine' ? '연마 — ' : '';
+      body.appendChild(notebox((r.name ? orbLabel + r.name : (names[r.effect] || '개조 완료')) + (r.slots ? '  ·  슬롯 ' + r.slots : '') + (r.qteTier ? '  ·  QTE 등급 ' + r.qteTier : '')));
+      if (r.newAwaken) {
+        const aw = document.createElement('div');
+        aw.className = 'awaken-burst';
+        aw.innerHTML = '⚡ QTE 각성 — 사용할 때마다 미니게임 발동';
+        body.appendChild(aw);
+        setTimeout(() => {
+          flash('rgba(255,220,140,.6)');
+          particles(48, window.innerWidth / 2, window.innerHeight * .45, '#ffd479');
+          banner('AWAKEN', '오브 개조가 카드를 각성시켰다', 'rgba(255,220,140,.34)');
+          AU.sfx('awaken');
+        }, 900);
+      }
       delta.innerHTML = '<span>' + hl(prevText) + '</span><span>→</span><b>' + hl(r.text) + '</b>';
     }
 
@@ -3012,10 +3514,11 @@
 
     if (tab === 'record') {
       const rows = [
-        ['3층 클리어', meta.bestClear ? '달성' : '미달성'],
+        ['진엔딩 (8구역)', meta.trueEnd ? meta.trueEnd + '회' : (meta.bestClear ? '달성' : '미달성')],
         ['무한 심연 최고', (meta.bestEndless || 0) + '층'],
-        ['총 런', (meta.runs || 0) + '회'],
-        ['클리어', (meta.clears || 0) + '회'],
+        ['총 출격', (meta.runs || 0) + '회'],
+        ['귀환', (meta.clears || 0) + '회'],
+        ['대장간 파편', (meta.shards || 0) + '개'],
         ['타락 카드 제작', (meta.corruptLog.length || 0) + '장'],
         ['이번 주 시드', DB.weeklySeed().code]
       ];
@@ -3079,6 +3582,8 @@
     run = r; go('map'); resumePhase();
   });
   $('#btnCodex').addEventListener('click', () => openCodex('record'));
+  const bfq = $('#btnForgeQuick');
+  if (bfq) bfq.addEventListener('click', () => openForge());
   $('#btnResultCodex').addEventListener('click', () => openCodex('record'));
   $('#btnDeck').addEventListener('click', () => openDeck({}));
   $('#pileDraw').addEventListener('click', () => openPile('draw'));
@@ -3139,6 +3644,7 @@
     if (segLog) segLog.addEventListener('click', () => { closeModal(); if (ui.screen === 'battle') toggleLog(); });
     openModal('메뉴 · 설정', body, [
       { label: '유물', onClick: () => { closeModal(); openRelicList(); } },
+      { label: '대장간', onClick: () => { closeModal(); openForge(); } },
       { label: '도감', onClick: () => { closeModal(); openCodex('record'); } },
       { label: '후원', onClick: () => { closeModal(); openSupport(); } },
       { label: '처음으로', onClick: () => { closeModal(); if (confirm('타이틀로 돌아갈까? (출격은 저장됩니다)')) go('title'); } },
@@ -3189,6 +3695,20 @@
     go('map');
   });
   $('#btnAgain').addEventListener('click', () => { ui.pendingSeed = null; run = null; go('stance'); });
+  const beu = $('#btnEndlessUnlock');
+  if (beu) beu.addEventListener('click', () => {
+    if (!run) { go('title'); return; }
+    run.endless = run.endless || { on: true, depth: 0, best: 0 };
+    run.endless.on = true;
+    E.endlessStep(run);
+    AU.sfx('boss');
+    toast('무한 심연 ' + run.endless.depth + '층 — 끝없이 내려간다', 'bad');
+    go('battle');
+  });
+  const bec = $('#btnEndingCodex');
+  if (bec) bec.addEventListener('click', () => openCodex('record'));
+  const bet = $('#btnEndingTitle');
+  if (bet) bet.addEventListener('click', () => { run = null; go('title'); });
 
   /* ── 주간 시드 · 공유 코드 ── */
   $('#btnSeedCopy').addEventListener('click', () => {
@@ -3265,7 +3785,8 @@
     /* v5.0 */
     warehouse: warehouse, saveWarehouse: saveWarehouse, openLoadout: openLoadout, startRun: startRun,
     applyPerf: applyPerf, concludeSortie: concludeSortie, renderMap: renderMap, pickTile: pickTile,
-    setHeroPose: setHeroPose, setEnemyPose: setEnemyPose,
+    setHeroPose: setHeroPose, setEnemyPose: setEnemyPose, openForge: openForge,
+    zoneOf: () => (run ? E.zoneOf(run) : null), applyZoneVisuals: applyZoneVisuals,
     qte: { state: () => ({ active: QTE.active, done: QTE.done, kind: QTE.kind, result: QTE.result }), start: startQte, close: closeQte, isQteCard: (c) => E.isQteCard(run, c) }
   };
   AU.music('battle');
