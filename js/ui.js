@@ -9,10 +9,10 @@
 
   const META_KEY = 'orbcrafter.meta.v1';
   const SAVE_KEY = 'orbcrafter.save.v1';
-  /* 후원 링크 — 실제 링크(카카오페이 · 부이미 · ko-fi 등)가 생기면 url 한 줄만 채우면 된다. */
+  /* 후원 링크 — 투네이션(버건디 채널) 후원 페이지. 다른 링크로 바꾸려면 url 한 줄만 고치면 된다. */
   const SUPPORT = {
-    url: '',
-    label: '커피 한 잔 보내기',
+    url: 'https://toon.at/donate/burgundy0',
+    label: '투네이션으로 커피 한 잔 후원하기',
     note: '이 게임은 광고도 과금도 없이 혼자 만들고 있습니다. 후원도 좋지만, 버그·불편한 점·이런 카드가 있었으면 하는 아이디어를 보내 주시는 게 더 큰 도움이 됩니다.'
   };
   const RARITY = { basic: '기본', common: '일반', uncommon: '희귀', rare: '전설' };

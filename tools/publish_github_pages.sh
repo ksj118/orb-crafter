@@ -81,7 +81,7 @@ else
   [ -n "$GIT_NAME" ] || GIT_NAME="ksj118"
   [ -n "$GIT_MAIL" ] || GIT_MAIL="ksj118@users.noreply.github.com"
   git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" \
-      commit -q -m "오브 크래프터 v6.2 최종 출시판 — 사망 위로 파편·일괄 분해·코스트 강화 40 · 성좌 기본 덱 QTE · 기갑 QTE 타이머/빗나감 완화 · 390px 손패 2줄 요약 · 2페이즈 배너 분리 · 카드 수치 표기(공명 1당 +N) · 클리어 소요 시간(MM분 SS초) · 진엔딩 완전 초기화"
+      commit -q -m "오브 크래프터 v6.2 최종 출시판 — 사망 위로 파편·일괄 분해·코스트 강화 40 · 성좌 기본 덱 QTE · 기갑 QTE 타이머/빗나감 완화 · 390px 손패 2줄 요약 · 2페이즈 배너 분리 · 카드 수치 표기(공명 1당 +N) · 클리어 소요 시간(MM분 SS초) · 진엔딩 완전 초기화 · 투네이션 후원 링크 연결"
   say "커밋 완료: $(git log -1 --oneline)"
 fi
 
