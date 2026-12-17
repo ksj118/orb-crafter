@@ -558,6 +558,18 @@ def pc_flow(b):
     report["seed_deterministic"] = det
     assert det, "같은 시드인데 지도/덱이 다름"
 
+    # 난이도 — 무한 심연 깊이 스케일 + 층별 보스
+    diff = pg.evaluate("""()=>{
+      const E=window.Engine;
+      const mk=(depth)=>{const r=E.createRun(999,'blood'); r.endless={on:true,depth:depth};
+        E.startCombat(r,['ghoulDog']); const e=r.combat.enemies[0]; return {hp:e.maxHp, dmg:+e.dmgScale.toFixed(3)};};
+      const d0=mk(0), d3=mk(3);
+      return {d0:d0, d3:d3, hp_ratio:+(d3.hp/d0.hp).toFixed(2), dmg_ratio:+(d3.dmg/d0.dmg).toFixed(2),
+              bosses:window.DB.actDefs.map(a=>a.boss)};}""")
+    report["difficulty_scaling"] = diff
+    assert diff["hp_ratio"] > 1.6 and diff["dmg_ratio"] > 1.3, "무한 심연 난이도 스케일 미적용: %s" % diff
+    assert diff["bosses"] == ["warden", "constellation", "abyssLord"], "층별 보스 매핑 오류: %s" % diff["bosses"]
+
     # 프레임
     pg.evaluate("()=>{ window.__fps=0; window.__ft0=performance.now(); (function tick(){ window.__fps++; if(performance.now()-window.__ft0<1500) requestAnimationFrame(tick); })(); }")
     pg.wait_for_timeout(1700)
