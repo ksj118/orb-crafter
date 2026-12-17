@@ -228,6 +228,9 @@ body[data-zone="void"] .enemy .sprite img, body[data-zone="void"] .boss-unit .sp
 }
 .fg-item:hover { border-color: rgba(255,120,120,.45); background: rgba(255,80,80,.08); }
 .fg-item b { font-weight: 700; }
+/* v6.2 — 유물 분해 타일이 .relic 아이콘 크기(36px)에 갇히지 않게 */
+.fg-item.relic { width: auto; height: auto; min-height: 26px; grid-template-columns: none; }
+.fg-item.relic b { color: #ffe9a8; }
 .fg-item span { color: #7f8a9d; font-size: 9.5px; }
 .fg-item i { color: #ffe9a8; font-style: normal; font-weight: 800; }
 
@@ -434,11 +437,11 @@ body[data-zone="void"] .enemy .sprite img, body[data-zone="void"] .boss-unit .sp
 .qa-pips i { width: 20px; height: 4px; border-radius: 999px; background: rgba(255,255,255,.16); }
 .qa-pips i.ok { background: #ffd479; box-shadow: 0 0 10px #ffd479; }
 .qa-num { position: absolute; bottom: 40px; font-size: 13px; font-weight: 900; color: #ffe9a8; letter-spacing: .1em; }
-.qa-mark { position: absolute; top: 46%; font-size: 15px; font-weight: 900; letter-spacing: .16em; color: #fff; opacity: 0;
+.qa-mark { position: absolute; top: 33%; font-size: 15px; font-weight: 900; letter-spacing: .16em; color: #fff; opacity: 0;
   transform: scale(.8); transition: .14s; text-shadow: 0 0 20px rgba(255,220,140,1), 0 2px 0 #000; }
 .qa-mark.show { opacity: 1; transform: scale(1); }
 .qa-mark.perfect { color: #fff6df; font-size: 18px; }
-.qa-tip { position: absolute; bottom: 16px; font-size: 10.5px; color: #98a2b6; text-align: center; }
+.qa-tip { position: absolute; left: 10px; right: 10px; bottom: 16px; font-size: 10.5px; line-height: 1.45; color: #98a2b6; text-align: center; }
 
 /* ── 진엔딩 ────────────────────────────────────────────── */
 #scr-ending { display: none; }
@@ -538,4 +541,115 @@ body[data-screen="ending"] #scr-ending { display: flex; }
   .lo-route { padding-bottom: 4px; }
   .lo-env .le-lore { display: none; }
   #qte .qte-inner { padding: 12px 10px 16px; }
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   v6.2 최종 출시판 — 소요 시간 · 진엔딩 이벤트/완전 초기화 · 사망 위로 파편
+   · 일괄 분해 · 기갑 빗나감 피드백 · 390px 손패 카드 요약
+   ══════════════════════════════════════════════════════════════════ */
+
+/* ── 소요 시간 (결과 · 진엔딩) ── */
+.run-time {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  margin: 4px auto 16px; padding: 10px 26px; width: fit-content; max-width: 92vw;
+  border-radius: 14px; border: 1px solid rgba(255, 215, 130, .28);
+  background: linear-gradient(180deg, rgba(255, 215, 130, .1), rgba(0, 0, 0, .28));
+  box-shadow: 0 10px 26px -14px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+.run-time .rt-k, .run-time .et-k { font-size: 10px; letter-spacing: .16em; color: #9aa3b5; }
+.run-time b {
+  font-size: clamp(28px, 5.6vw, 46px); font-weight: 900; letter-spacing: .03em; line-height: 1.12;
+  color: #ffe9a8; font-variant-numeric: tabular-nums; text-shadow: 0 0 24px rgba(255, 190, 90, .45), 0 2px 0 rgba(0, 0, 0, .8);
+}
+.run-time i { font-size: 10.5px; color: #8ee0b8; font-style: normal; letter-spacing: .02em; }
+.run-time.dead b { color: #ffb3c0; text-shadow: 0 0 24px rgba(255, 70, 100, .42), 0 2px 0 rgba(0, 0, 0, .8); }
+.run-time.dead i { color: #ff9fb0; }
+.run-time.ending-time { margin-bottom: 14px; }
+.run-time .et-wipe {
+  display: block; margin-top: 7px; max-width: 46ch; font-size: 10.5px; line-height: 1.45; font-style: normal;
+  color: #ffb3c0; text-align: center;
+}
+
+/* ── 무료 공개 · 가벼운 후원/피드백 안내 ── */
+.title-note {
+  display: flex; align-items: center; gap: 9px; margin: 10px auto 0; padding: 7px 12px;
+  width: fit-content; max-width: 94vw; border-radius: 10px;
+  border: 1px solid rgba(255, 215, 130, .2); background: rgba(255, 215, 130, .05);
+}
+.title-note .tn-sig { color: #ffd479; font-size: 13px; line-height: 1; opacity: .85; }
+.title-note .tn-txt { display: flex; flex-direction: column; text-align: left; gap: 1px; }
+.title-note .tn-txt b { font-size: 11px; color: #ffe9a8; letter-spacing: .01em; font-weight: 700; }
+.title-note .tn-txt i { font-size: 9.5px; color: #98a2b6; font-style: normal; }
+
+.ending-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  margin: 0 auto 20px; padding: 13px 16px; max-width: 620px; text-align: left;
+  border-radius: 12px; border: 1px solid rgba(255, 215, 130, .22);
+  background: linear-gradient(180deg, rgba(255, 215, 130, .07), rgba(0, 0, 0, .28));
+}
+.ending-note .en-sig { font-size: 18px; color: #ffd479; line-height: 1; }
+.ending-note .en-body { flex: 1 1 250px; }
+.ending-note .en-body b { display: block; margin-bottom: 4px; font-size: 12.5px; color: #ffe9a8; }
+.ending-note .en-body p { margin: 0; font-size: 11px; line-height: 1.55; color: #cfd6e4; }
+.ending-note .en-body .en-sub { margin-top: 3px; color: #9fd8ff; }
+.ending-note .en-support { flex: 0 0 auto; font-size: 11px; }
+.event-info b { display: block; font-size: 14px; color: #ffe9a8; margin-bottom: 8px; }
+.event-info p { margin: 0 0 8px; font-size: 12px; line-height: 1.6; color: #cfd6e4; }
+.event-info .ev-how { color: #9fd8ff; }
+.event-info .ev-form { color: #98a2b6; font-size: 11px; }
+
+/* ── 사망 위로 파편 ── */
+.sl-shards {
+  display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; padding: 10px 12px;
+  border-radius: 10px; border: 1px solid rgba(140, 200, 255, .28); background: rgba(80, 170, 255, .08);
+}
+.sl-shards b { font-size: 15px; color: #9fd8ff; }
+.sl-shards span { font-size: 10.5px; color: #a9b4c6; }
+
+/* ── 대장간 일괄 분해 ── */
+.fg-bulk { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.bulk-btn {
+  flex: 1 1 180px; padding: 9px 12px; border-radius: 9px; cursor: pointer;
+  border: 1px solid rgba(255, 215, 130, .3); background: rgba(255, 215, 130, .08);
+  color: #ffe9a8; font-size: 11.5px; font-weight: 700; transition: background .16s, transform .12s;
+}
+.bulk-btn b { color: #fff; font-variant-numeric: tabular-nums; }
+.bulk-btn:hover { background: rgba(255, 215, 130, .17); }
+.bulk-btn:active { transform: scale(.985); }
+
+/* ── 기갑 빗나감 피드백 ── */
+.qa-mark.miss {
+  color: #ffb3c0; font-size: 12.5px; letter-spacing: .05em;
+  text-shadow: 0 0 18px rgba(255, 80, 110, .8), 0 2px 0 #000;
+}
+
+/* ── 명예의 전당 — 소요 시간 열 ── */
+.hall-row { grid-template-columns: 26px 1fr 1fr 1.05fr 1.25fr .8fr; }
+.hall-row .hr-time { color: #ffe9a8; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 860px) {
+  .hall-row { grid-template-columns: 20px 1fr 1fr 1fr; }
+  .hall-row .hr-at, .hall-row .hr-turns { display: none; }
+  .title-note { padding: 6px 10px; gap: 7px; }
+  .title-note .tn-txt b { font-size: 10.5px; }
+  .ending-note { flex-direction: column; align-items: flex-start; }
+}
+
+/* ── 390px 모바일 손패 카드 — 2줄 요약으로 잘림 0 ── */
+@media (max-width: 860px) {
+  .hand-wrap { height: 158px; }
+  .hand .card { width: 88px; height: 134px; margin: 0 -4px; }
+  .card .art { height: 30%; }
+  .card .name { font-size: 9.6px; }
+  .card .type { font-size: 6.6px; }
+  .card .desc { font-size: 8.4px; line-height: 1.22; padding: 2px 3px; }
+  .card .desc .cmp { display: block; overflow: hidden; }
+  .energy-core { bottom: 164px; }
+  .pile-counters { bottom: 166px; }
+  .end-turn { bottom: 166px; }
+  .orb-rail { bottom: 224px; }
+}
+@media (max-width: 420px) {
+  .hand .card { width: 84px; height: 130px; margin: 0 -5px; }
+  .card .desc { font-size: 8.2px; }
 }

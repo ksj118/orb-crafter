@@ -101,7 +101,8 @@
     feast: { name: '향연', cost: 2, type: 'attack', rarity: 'uncommon', stance: 'blood', sig: 'bloodritual', ops: [{ op: 'dmg', v: 6, all: true }, { op: 'heal', v: 5 }] },
 
     /* ── 성좌 (22) ── */
-    starStrike: { name: '성운 타격', cost: 1, type: 'attack', rarity: 'basic', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 8 }, { op: 'st', who: 'me', key: 'res', v: 1 }] },
+    /* v6.2 — 성좌 기본 덱에도 별자리 QTE가 있도록 코스트 2로 상향 (QTE 판정 대상) */
+    starStrike: { name: '성운 타격', cost: 2, type: 'attack', rarity: 'basic', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 15 }, { op: 'st', who: 'me', key: 'res', v: 1 }] },
     starlight: { name: '별빛', cost: 0, type: 'skill', rarity: 'basic', stance: 'star', sig: 'star', ops: [{ op: 'st', who: 'me', key: 'res', v: 2 }] },
     galaxy: { name: '은하수', cost: 1, type: 'skill', rarity: 'basic', stance: 'star', sig: 'star', ops: [{ op: 'draw', v: 2 }, { op: 'st', who: 'me', key: 'res', v: 1 }] },
     meteor: { name: '유성', cost: 2, type: 'attack', rarity: 'common', stance: 'star', sig: 'star', ops: [{ op: 'dmg', v: 18 }] },
@@ -709,16 +710,16 @@
         let v = eff(o.v + (m.d || 0) + (o.modScale ? mods * o.modScale : 0));
         let t = o.all ? '모든 적에게 피해 ' + v : '피해 ' + v;
         if (o.hits > 1) t += ' ×' + o.hits;
-        if (o.resScale) t += ' (+공명×' + o.resScale + ')';
-        if (o.markedBonus) t += ' (표식 대상 2배)';
-        if (o.bloodScale) t += ' (+혈기×' + o.bloodScale + ')';
-        if (o.ammoAll) t += ' ×보유 탄환';
-        if (o.chainScale) t += ' (+체인×' + o.chainScale + ')';
+        if (o.resScale) t += ' · 공명 1당 +' + o.resScale;
+        if (o.markedBonus) t += ' · 표식 대상 2배';
+        if (o.bloodScale) t += ' · 혈기 1당 +' + o.bloodScale;
+        if (o.ammoAll) t += ' · 보유 탄환 수만큼';
+        if (o.chainScale) t += ' · 공명 체인 1당 +' + o.chainScale;
         if (o.pierce) t += ' · 방어 무시';
         add(t);
       } else if (o.op === 'blk') {
         const v = eff(o.v + (m.b || 0) + (o.modScale ? mods * o.modScale : 0));
-        if (v > 0) add('방어 ' + v + (o.perExhaust ? ' (+소멸×' + o.perExhaust + ')' : ''));
+        if (v > 0) add('방어 ' + v + (o.perExhaust ? ' · 이번 전투 소멸 카드 1장당 +' + o.perExhaust : ''));
       } else if (o.op === 'draw') add('카드 ' + o.v + '장 드로우');
       else if (o.op === 'eng') add('에너지 +' + o.v);
       else if (o.op === 'nextEng') add('다음 턴 에너지 +' + o.v);
@@ -750,6 +751,47 @@
     if (d.exhaust && (m.cor || []).indexOf('exhaust') < 0) add('소멸');
     if (m.awake) add('⚡QTE 각성');
     return lines;
+  }
+
+  /* 모바일 손패용 2줄 요약 — 핵심 수치만 남긴다 (길게 누르면 상세 카드) */
+  function describeCompact(card, maxLen) {
+    const d = cards[card.id]; if (!d) return '';
+    const m = card.m || {};
+    const mods = (m.used || []).length;
+    const eff = (v) => Math.max(0, Math.round(v));
+    const bits = [];
+    d.ops.forEach((o) => {
+      if (o.op === 'dmg') {
+        const v = eff(o.v + (m.d || 0) + (o.modScale ? mods * o.modScale : 0));
+        bits.push((o.all ? '모두 ' : '') + '피해 ' + v + (o.hits > 1 ? '×' + o.hits : ''));
+      } else if (o.op === 'blk') {
+        const v = eff(o.v + (m.b || 0) + (o.modScale ? mods * o.modScale : 0));
+        if (v > 0) bits.push('방어 ' + v);
+      } else if (o.op === 'heal') bits.push('회복 ' + o.v);
+      else if (o.op === 'hpx') bits.push('체력 −' + o.v);
+      else if (o.op === 'draw') bits.push('드로우 ' + o.v);
+      else if (o.op === 'eng') bits.push('에너지 +' + o.v);
+      else if (o.op === 'nextEng') bits.push('다음 턴 에너지 +' + o.v);
+      else if (o.op === 'st') bits.push(STATUS[o.key].name + (o.who === 'me' ? ' +' : ' +') + o.v);
+      else if (o.op === 'charge') bits.push('다음 공격 ' + o.v + '배');
+      else if (o.op === 'heat') bits.push('과열 ' + o.v);
+      else if (o.op === 'ammo') bits.push('탄환 +' + o.v);
+      else if (o.op === 'blood') bits.push('혈기 +' + o.v);
+      else if (o.op === 'spendBlood') bits.push('혈기 −' + o.v);
+    });
+    const cap = maxLen || 26;
+    let out = '';
+    for (let i = 0; i < bits.length; i++) {
+      const next = out ? out + ' · ' + bits[i] : bits[i];
+      if (next.length > cap && out) return out + ' …';
+      out = next;
+    }
+    if ((m.cor || []).length && out.length + 5 <= cap) out += ' · 타락';
+    if (d.retain && out.length + 5 <= cap) out += ' · 보류';
+    if (d.innate && out.length + 5 <= cap) out += ' · 선천';
+    if (d.exhaust && out.length + 5 <= cap) out += ' · 소멸';
+    if (m.awake && out.length + 4 <= cap) out += ' ⚡';
+    return out;
   }
 
   /* ───────────────────────── 아트 매핑 ───────────────────────── */
@@ -928,7 +970,7 @@
     /* 대장간 — 파편으로 사는 영구 강화 */
     forge: {
       gold: { name: '초기 골드', desc: '출격 시작 골드 +15', max: 5, cost: 35, per: 15 },
-      cap: { name: '출격 코스트', desc: '출격 코스트 상한 +1', max: 4, cost: 60, per: 1 },
+      cap: { name: '출격 코스트', desc: '출격 코스트 상한 +1', max: 4, cost: 40, per: 1 },
       hp: { name: '최대 체력', desc: '최대 체력 +6', max: 3, cost: 50, per: 6 },
       orb: { name: '시작 오브', desc: '출격 시 무작위 오브 1개 지급', max: 1, cost: 150, per: 1 },
       qte: { name: 'QTE 연마', desc: 'QTE PERFECT 보너스 +5%', max: 3, cost: 45, per: 0.05 }
@@ -960,7 +1002,7 @@
     SIG, sigSvg, BAL, D6, D5: D6, TILE_META, zoneInfo, loadoutCap, themeOrder, THEME_DEPTH_ORDER,
     stances, cards, ampExtras, affixes, boons, curses, orbs, ORB_IDS, MOD_SLOTS, AWAKEN_AT,
     ZONE_THEMES, relics, RELIC_IDS, enemies, bosses: {}, actDefs,
-    events, achievements, STATUS, statusName, describe, heroPose, bossPose, bossSprite,
+    events, achievements, STATUS, statusName, describe, describeCompact, heroPose, bossPose, bossSprite,
     CARD_ART, HERO_ART, BOSS_ART, ENEMY_ART, ARENA_ART, arenaArt, cardArt, heroArt, heroSprite, heroFace, bossArt, artForEnemy, enemySprite,
     weeklySeed, seedCode, parseSeedCode, isoWeekKey
   };

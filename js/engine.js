@@ -129,6 +129,7 @@
       relics: [], relicFlags: {}, relicFx: [],
       runId: 'r' + seed + '_' + Date.now(),
       history: [],
+      startedAt: Date.now(), playMs: 0, durationMs: 0,
       dungeon: null, tile: null, altar: null, exit: null, extract: null, lost: null, bossBonus: null,
       starterUids: [], loadoutCardUids: [], loadoutRelics: [],
       forgeQte: Math.max(0, forge.qte | 0) * DB.D6.forge.qte.per,
@@ -399,11 +400,21 @@
     return run.extract;
   }
 
+  /* 사망 위로 파편 — 도달 구역과 정리한 방 수에 비례 (5~15) */
+  function consolationShards(zone, rooms) {
+    const z = Math.max(1, zone | 0 || 1), r = Math.max(0, rooms | 0);
+    const v = Math.round(4 + (z - 1) * 1.6 + r * 0.45);
+    return Math.max(5, Math.min(15, v));
+  }
+
   function markDeath(run) {
     if (!run) return;
     const lo = {}; (run.loadoutCardUids || []).forEach((u) => { lo[u] = 1; });
     const lostCards = run.deck.filter((c) => lo[c.uid]).map((c) => ({ id: c.id, name: DB.cards[c.id].name, power: cardPower(c) }));
-    run.lost = { cards: lostCards, relics: (run.loadoutRelics || []).slice(), threat: run.dungeon ? run.dungeon.threat : 0 };
+    const d = run.dungeon;
+    const shards = consolationShards(run.zone, d ? d.roomsCleared : 0);
+    run.lost = { cards: lostCards, relics: (run.loadoutRelics || []).slice(), threat: d ? d.threat : 0, shards: shards };
+    run.consolation = shards;
     run.phase = 'dead';
   }
 
@@ -1737,6 +1748,7 @@
     isModified, cardLoadoutCost, relicLoadoutCost, loadoutCost, applyExtraction, isQteCard,
     /* v6 */
     zoneOf, qteTier, qteBonusOf, gainBlood, modSlotsUsed, modSlotsMax,
-    salvageValue, relicSalvageValue, forgeDef, forgeCost, depthMul
+    salvageValue, relicSalvageValue, forgeDef, forgeCost, depthMul,
+    consolationShards
   };
 })(typeof window !== 'undefined' ? window : globalThis);

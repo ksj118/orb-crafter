@@ -81,7 +81,7 @@ else
   [ -n "$GIT_NAME" ] || GIT_NAME="ksj118"
   [ -n "$GIT_MAIL" ] || GIT_MAIL="ksj118@users.noreply.github.com"
   git -c user.name="$GIT_NAME" -c user.email="$GIT_MAIL" \
-      commit -q -m "오브 크래프터 v6.1 — QTE 3종 손맛 전면 개선(시작→끝 링 판정·실시간 검기 트레일·조기 판정·진짜 별자리 패턴·성간 빔·PERFECT 밴드)·지도 상태바/툴팁 잔상 수정·카드 아트 3장 보충"
+      commit -q -m "오브 크래프터 v6.2 최종 출시판 — 사망 위로 파편·일괄 분해·코스트 강화 40 · 성좌 기본 덱 QTE · 기갑 QTE 타이머/빗나감 완화 · 390px 손패 2줄 요약 · 2페이즈 배너 분리 · 카드 수치 표기(공명 1당 +N) · 클리어 소요 시간(MM분 SS초) · 진엔딩 완전 초기화"
   say "커밋 완료: $(git log -1 --oneline)"
 fi
 

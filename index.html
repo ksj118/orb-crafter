@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#07060c">
 <title>오브 크래프터 · ORB CRAFTER</title>
 <meta name="description" content="오브를 발라 카드를 개조하는 다크 판타지 로그라이크 덱빌더. 시드마다 순서가 바뀌는 8구역 테마 던전, 91종 전술 카드, 시작 링→끝 링 판정의 오브 QTE 액션, 창고 대장간. 8구역 최종 보스를 잡으면 진엔딩. 죽으면 전부 잃는다.">
-<meta property="og:title" content="오브 크래프터 v6.1 · ORB CRAFTER">
+<meta property="og:title" content="오브 크래프터 v6.2 · ORB CRAFTER">
 <meta property="og:description" content="8구역 테마 셔플 · 91종 전술 카드 · 손맛 QTE 3종(혈검·성좌·기갑) · 창고 대장간 — 죽으면 전부 잃는다. 다크 판타지 로그라이크 덱빌더.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="assets/art/arena_wall.webp">
@@ -102,11 +102,12 @@
         <button class="mini-btn" id="btnSeedInput" title="공유받은 시드 코드로 시작">코드</button>
       </div>
       <div class="record-line" id="recordLine"></div>
+      <div class="title-note" id="titleNote"></div>
       </div>
     </div>
     <div class="title-foot">
       <button class="support-link" data-support>☕ 개발자 커피 한 잔 후원</button>
-      <div class="ver-line">v6.1 손맛 QTE 3종 리뉴얼 · 8구역 테마 · 전술 기믹 · 대장간</div>
+      <div class="ver-line">v6.2 최종 출시판 · 클리어 소요 시간 · 진엔딩 완전 초기화 · 사망 위로 파편</div>
     </div>
   </section>
 
@@ -277,8 +278,10 @@
       <div class="ending-sigil" aria-hidden="true"><i></i><i></i><i></i></div>
       <p class="ending-kicker">TRUE ENDING</p>
       <h1 class="ending-title">공허의 심장이 멎었다</h1>
+      <div class="run-time ending-time" id="endingTime"></div>
       <p class="ending-text" id="endingText"></p>
       <div class="ending-stats" id="endingStats"></div>
+      <div class="ending-note" id="endingNote"></div>
       <h3 class="top3-title">명예의 전당 — 클리어 기록</h3>
       <div class="hall" id="hall"></div>
       <div class="ending-btns">
@@ -294,6 +297,7 @@
     <div class="result-wrap">
       <h1 id="resultTitle">사망</h1>
       <p id="resultSub"></p>
+      <div class="run-time" id="resultTime"></div>
       <div class="result-stats" id="resultStats"></div>
       <div class="run-highlights" id="runHighlights"></div>
       <h3 class="top3-title">이번 판 최강 개조 카드 TOP 3</h3>
