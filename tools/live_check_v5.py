@@ -57,7 +57,27 @@ with sync_playwright() as p:
         pg.screenshot(path=os.path.join(OUT, "live_v5_pc_altar.png"))
         pg.locator(".altar-opt").first.click(); pg.wait_for_timeout(350)
         pg.click("#btnAltarGo"); pg.wait_for_timeout(450)
-    pg.locator(".d5-tile.adj[data-t='battle'], .d5-tile.adj[data-t='event'], .d5-tile.adj[data-t='shop']").first.click(); pg.wait_for_timeout(1100)
+    for step in range(6):
+        scr = pg.evaluate("document.body.dataset.screen")
+        if scr == "battle": break
+        if scr == "event":
+            pg.locator(".event-choice").first.click(); pg.wait_for_timeout(300)
+            go = pg.locator(".event-choices .btn-primary, .event-choices button.btn")
+            if go.count(): go.first.click(); pg.wait_for_timeout(350)
+        elif scr == "shop":
+            pg.click("#btnLeaveShop"); pg.wait_for_timeout(350)
+        elif scr == "exit":
+            pg.click("#btnExitStay"); pg.wait_for_timeout(350)
+        elif scr == "altar":
+            pg.locator(".altar-opt").first.click(); pg.wait_for_timeout(250)
+            pg.click("#btnAltarGo"); pg.wait_for_timeout(350)
+        # 다음 인접 칸: 전투 우선
+        bt = pg.locator(".d5-tile.adj[data-t='battle']")
+        any_adj = pg.locator(".d5-tile.adj:not(.cleared)")
+        if bt.count(): bt.first.click()
+        elif any_adj.count(): any_adj.first.click()
+        else: break
+        pg.wait_for_timeout(1100)
     scr = pg.evaluate("document.body.dataset.screen")
     if scr == "battle":
         check("라이브 전투 진입", True)
