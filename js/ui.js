@@ -304,7 +304,7 @@
     let left = r.right + gap, side = 'right';
     if (left + bw > window.innerWidth - 10) { left = r.left - bw - gap; side = 'left'; }
     left = Math.max(8, Math.min(window.innerWidth - bw - 8, left));
-    let top = r.top + r.height / 2 - bh / 2;
+    let top = r.top - 8;
     top = Math.max(72, Math.min(window.innerHeight - bh - 10, top));
     box.classList.toggle('side-left', side === 'left');
     box.style.left = Math.round(left) + 'px';
@@ -2104,6 +2104,7 @@
 
   /* ═══════════════ 모달 ═══════════════ */
   function openModal(title, bodyHtml, foot, narrow) {
+    hideTip(); hideKwTips();
     $('#modal').classList.toggle('narrow', !!narrow);
     $('#modalTitle').textContent = title;
     const body = $('#modalBody');

@@ -621,18 +621,18 @@
 /* ══════════ 5. 모달 · 툴팁 · 키워드 ══════════ */
 #overlay { background: radial-gradient(70% 70% at 50% 42%, rgba(4, 3, 8, .74), rgba(2, 1, 4, .94)); backdrop-filter: blur(3px) saturate(.9); }
 .modal {
-  --cut: 18px; border-radius: 0; border: 0; padding: 3px;
+  --cut: 18px; border-radius: 0; border: 0; padding: 4px;
   background: linear-gradient(180deg, rgba(44, 39, 50, .99), rgba(20, 17, 26, 1) 44%, rgba(9, 8, 13, 1)), var(--tex-stone);
   background-size: 100% 100%, 260px 260px; background-blend-mode: normal, soft-light;
   clip-path: var(--ch18);
   box-shadow: 0 34px 90px rgba(0, 0, 0, .9), inset 0 0 70px 12px rgba(0, 0, 0, .5);
 }
 .modal::before {
-  content: ''; position: absolute; inset: 3px; z-index: 0; pointer-events: none; clip-path: inherit;
+  content: ''; position: absolute; inset: 4px; z-index: 0; pointer-events: none; clip-path: inherit;
   background: linear-gradient(180deg, rgba(255, 240, 200, .05), transparent 26%, transparent 74%, rgba(0, 0, 0, .4));
 }
 .modal > * { position: relative; z-index: 2; }
-.modal::after { padding: 3px; }
+.modal::after { padding: 3px; --v4-edge: linear-gradient(158deg,#fff2c6,#e0bc76 14%,#8a6a34 34%,#2a2118 52%,#b99456 74%,#ffeec0 100%); }
 .modal-head { border-bottom: 1px solid rgba(239, 208, 132, .22); padding: 15px 22px 12px;
   background: linear-gradient(180deg, rgba(70, 56, 32, .3), transparent); }
 .modal-head h3 { color: #ffe3ac; letter-spacing: .08em; font-size: 14.5px; text-shadow: 0 0 16px rgba(255, 190, 90, .35), 0 1px 0 #000; }
@@ -702,6 +702,8 @@
 .cd-hist .none { font-size: 11.5px; color: #8e85a4; }
 .cd-kws { display: flex; flex-wrap: wrap; gap: 6px; }
 .cd-kws .kw-tip { width: 100%; }
+.cd-kws .kw-tip .kw-h { padding: 6px 9px 1px 11px; }
+.cd-kws .kw-tip .kw-b { padding: 1px 10px 6px 11px; font-size: 10px; line-height: 1.45; }
 .cd-empty { font-size: 11.5px; color: #8e85a4; }
 @media (max-width: 640px) {
   .card-detail { flex-direction: column; align-items: center; gap: 14px; }
@@ -765,13 +767,13 @@
   position: relative; padding: 24px 40px 22px; --cut: 21px;
   background:
     var(--rivet),
-    radial-gradient(circle at calc(100% - 9px) 9px, #ffeec0 0 1.2px, #8f6d33 1.4px 2.2px, transparent 2.7px),
-    radial-gradient(circle at 9px calc(100% - 9px), #ffeec0 0 1.2px, #8f6d33 1.4px 2.2px, transparent 2.7px),
-    radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #ffeec0 0 1.2px, #8f6d33 1.4px 2.2px, transparent 2.7px),
-    radial-gradient(120% 80% at 20% 0%, rgba(255, 160, 70, .1), transparent 60%),
-    linear-gradient(180deg, rgba(34, 29, 38, .97), rgba(14, 11, 18, .99) 52%, rgba(7, 6, 11, 1)),
+    radial-gradient(circle at calc(100% - 20px) 20px, #ffeec0 0 1.4px, #8f6d33 1.6px 2.5px, transparent 3px),
+    radial-gradient(circle at 20px calc(100% - 20px), #ffeec0 0 1.4px, #8f6d33 1.6px 2.5px, transparent 3px),
+    radial-gradient(circle at calc(100% - 20px) calc(100% - 20px), #ffeec0 0 1.4px, #8f6d33 1.6px 2.5px, transparent 3px),
+    radial-gradient(140% 90% at 18% 0%, rgba(255, 170, 80, .16), transparent 62%),
+    linear-gradient(180deg, rgba(38, 33, 43, .95), rgba(16, 13, 20, .98) 52%, rgba(8, 7, 12, 1)),
     var(--tex-stone);
-  background-size: auto, auto, auto, auto, 100% 100%, 100% 100%, 300px 300px;
+  background-size: auto, auto, auto, auto, 100% 100%, 100% 100%, 340px 340px;
   background-blend-mode: normal, normal, normal, normal, normal, normal, soft-light;
   clip-path: var(--ch21);
   box-shadow: inset 0 1px 0 rgba(255, 240, 200, .14), inset 0 0 80px rgba(0, 0, 0, .6);
