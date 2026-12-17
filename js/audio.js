@@ -247,6 +247,20 @@
       burst({ fc: 6800, fc1: 2400, dur: 0.5, peak: 0.07, q: 0.8 });
     },
     qteFail: () => { tone({ type: 'sawtooth', f0: 300, f1: 90, dur: 0.3, peak: 0.12, filter: 'lowpass', fc: 900 }); },
+    /* ── v6.1 QTE 손맛 — 베기·빗나감·별자리 완성 ── */
+    qteCut: () => {
+      burst({ fc: 6400, fc1: 900, dur: 0.14, peak: 0.2, q: 1.8 });
+      tone({ type: 'sawtooth', f0: 1900, f1: 320, dur: 0.2, peak: 0.1, filter: 'bandpass', fc: 2800, q: 2.4 });
+      tone({ type: 'sine', f0: 124, f1: 44, dur: 0.26, peak: 0.24 });
+    },
+    qteWhiff: () => {
+      burst({ fc: 1100, fc1: 240, dur: 0.18, peak: 0.1, filter: 'lowpass' });
+      tone({ type: 'sine', f0: 240, f1: 120, dur: 0.2, peak: 0.09 });
+    },
+    runeComplete: () => {
+      [523, 659, 784, 1046, 1318, 1568, 2093].forEach((f, i) => tone({ type: 'triangle', f0: f, dur: 0.7, peak: 0.055, delay: i * 0.045 }));
+      burst({ fc: 7600, fc1: 2600, dur: 0.9, peak: 0.06, q: 0.6, delay: 0.05 });
+    },
     runeStart: () => { [392, 494, 587].forEach((f, i) => tone({ type: 'sine', f0: f, dur: 0.5, peak: 0.05, delay: i * 0.08 })); },
     aimStart: () => { tone({ type: 'square', f0: 880, f1: 440, dur: 0.1, peak: 0.06, filter: 'bandpass', fc: 1800, q: 3 }); },
     runeNote1: () => tone({ type: 'sine', f0: 523, dur: 0.3, peak: 0.06 }),

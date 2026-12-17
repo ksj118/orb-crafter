@@ -420,6 +420,7 @@
     ui.selected = null; ui.targeting = null;
     hideTargetLayer();
     hideTip();
+    hideKwTips();   /* 화면을 옮기면 카드 옆 키워드 패널도 즉시 걷힌다(결과·엔딩 위에 남지 않게) */
     const tb = $('#topbar');
     tb.classList.toggle('hidden', s === 'title' || s === 'stance' || s === 'ending');
     const rb = $('#relicBar');
@@ -1014,6 +1015,17 @@
     legend.className = 'd5-legend';
     legend.innerHTML = '<span><i class="lg cur"></i>현재</span><span><i class="lg adj"></i>이동 가능</span><span><i class="lg fog"></i>안개</span><span><i class="lg done"></i>정리됨</span>';
     body.appendChild(legend);
+
+    /* v6.1 — 창이 낮아도 5×5 그리드·범례·상태바가 한 화면에 들어오게 그리드를 실제 남는 높이까지 줄인다 */
+    requestAnimationFrame(() => {
+      if (!grid.isConnected || ui.screen !== 'map') return;
+      let w = Math.max(230, Math.min(470, Math.round(body.clientWidth - 26)));
+      grid.style.width = w + 'px';
+      for (let i = 0; i < 14 && w > 230 && body.scrollHeight > body.clientHeight + 1; i++) {
+        w -= 16;
+        grid.style.width = w + 'px';
+      }
+    });
 
     const banked = (run.deck || []).filter((c) => E.isModified(c)).length;
     $('#mapFoot').innerHTML = '<span>정리 <b>' + d.roomsCleared + '</b> / ' + d.roomsTotal + ' 방</span> · 체력 <b>' + run.hp + '</b>/' + run.maxHp + ' · 오브 <b>' + run.orbs.length + '</b> · 유물 <b>' + (run.relics || []).length + '</b> · 개조 카드 <b>' + banked + '</b>' +
@@ -1761,7 +1773,7 @@
    * 성좌: 3~6점 별자리 룬을 순서대로 이어 긋기
    * 기갑: 줄어드는 조준 원에 맞춰 1~4연속 리듬 탭
    */
-  const QTE = { active: false, done: false, kind: null, result: null, cb: null, cleanup: null, raf: 0, timeout: 0, tier: 1, step: 0, total: 1 };
+  const QTE = { active: false, done: false, kind: null, result: null, cb: null, cleanup: null, raf: 0, timeout: 0, tier: 1, step: 0, total: 1, gen: 0 };
   function qteKindFor(stance) { return stance === 'star' ? 'rune' : stance === 'iron' ? 'aim' : 'slash'; }
   function closeQte() {
     const el = $('#qte'); if (el) { el.classList.add('hidden'); el.classList.remove('swiping'); el.dataset.kind = ''; }
@@ -1769,6 +1781,7 @@
     if (QTE.timeout) { clearTimeout(QTE.timeout); QTE.timeout = 0; }
     if (QTE.cleanup) { try { QTE.cleanup(); } catch (e) {} QTE.cleanup = null; }
     QTE.active = false;
+    QTE.gen++;   /* 이전 판의 지연 콜백(qteFinish 타이머)이 새 QTE를 닫지 못하게 */
   }
   function qteFinish(res) {
     if (!QTE.active || QTE.done) return;
@@ -1786,7 +1799,8 @@
       } catch (e) {}
     }
     const cb = QTE.cb; QTE.cb = null;
-    setTimeout(() => { closeQte(); if (cb) cb(res); }, 420);
+    const gen = QTE.gen;
+    QTE.timeout = setTimeout(() => { if (QTE.gen !== gen) return; closeQte(); if (cb) cb(res); }, 420);
   }
 
   function startQte(kind, card, cb) {
@@ -1804,10 +1818,10 @@
     $('#qteKind').textContent = kind === 'slash' ? '혈검 · 연격' : kind === 'rune' ? '성좌 · 별자리' : '기갑 · 연속 조준';
     $('#qteCard').textContent = def.name + ' · 등급 ' + tier + (card.m && card.m.awake ? ' ⚡' : '');
     $('#qteHint').textContent = kind === 'slash'
-      ? '빛나는 궤적을 따라 그어라 — ' + tier + '연격 (PERFECT +' + bonus + '%)'
+      ? '시작 링에서 끝 링까지 궤적을 따라 베어라 — ' + tier + '연격 (PERFECT +' + bonus + '%)'
       : kind === 'rune'
-        ? '1 → ' + QTE.total + ' 순서로 별을 이어라 — 별자리 ' + QTE.total + '점 (PERFECT +' + bonus + '%)'
-        : '원이 목표 테두리에 닿을 때 탭 — ' + tier + '연속 (PERFECT +' + bonus + '%)';
+        ? '1 → ' + QTE.total + ' 순서로 별을 이어 별자리를 완성하라 — ' + QTE.total + '점 (PERFECT +' + bonus + '%)'
+        : '금빛 원이 목표 테두리에 닿을 때 탭 — ' + tier + '연속 (PERFECT +' + bonus + '%)';
     const msg = $('#qteMsg'); msg.textContent = ''; msg.className = 'qte-msg';
     el.dataset.kind = kind;
     el.classList.remove('hidden');
@@ -1819,178 +1833,531 @@
     else qteAim(stage, tier);
   }
 
-  /* ── 혈검: 랜덤 각도 연속 검격 궤적 ── */
+  /* ── 혈검: 시작 링 → 목표 링을 따라 긋는 연격 ── */
   function qteSlash(stage, count) {
-    const root = $('#qte');
-    stage.innerHTML = '<div class="q-sl2"><div class="qs-stage" id="qsStage"><div class="qs-clock" id="qsClock"></div></div>' +
-      '<div class="qs-pips">' + Array.from({ length: count }, (_, i) => '<i data-p="' + i + '"></i>').join('') + '</div>' +
-      '<div class="qs-tip">궤적 방향으로 스와이프</div></div>';
-    const box = $('#qsStage');
-    const pips = $$('.qs-pips i', stage);
-    const clock = $('#qsClock');
-    let step = 0;
-    let lineEl = null, dir = { x: 1, y: 0 }, len = 0, ox = 0, oy = 0, t0 = 0;
-    const DUR = 1250;
+    stage.innerHTML = '<div class="q-sl2">' +
+      '<div class="qs-stage" id="qsStage">' +
+        '<div class="qs-clock" id="qsClock"><i></i></div>' +
+        '<canvas class="qs-trail" id="qsTrail" aria-hidden="true"></canvas>' +
+        '<div class="qs-marks" id="qsMarks"></div>' +
+        '<div class="qs-flash" id="qsFlash" aria-hidden="true"></div>' +
+        '<div class="qs-callout" id="qsCallout"></div>' +
+      '</div>' +
+      '<div class="qs-bot"><div class="qs-pips">' +
+        Array.from({ length: count }, (_, i) => '<i data-p="' + i + '"></i>').join('') +
+      '</div><div class="qs-step" id="qsStep">1 / ' + count + '</div></div>' +
+      '<div class="qs-tip"><b>시작</b> 링에서 <b>끝</b> 링까지 궤적을 따라 긋는다 — 궤적을 벗어나면 <b>빗나감</b></div>' +
+      '</div>';
+    const box = $('#qsStage'), cv = $('#qsTrail'), marks = $('#qsMarks');
+    const clockFill = $('#qsClock i'), flashEl = $('#qsFlash'), callout = $('#qsCallout');
+    const pips = $$('.qs-pips i', stage), stepEl = $('#qsStep');
+    const cctx = cv.getContext('2d');
+    const DUR_BASE = 1800;
+    let W = 0, H = 0, dpr = 1, len = 1, tol = 30;
+    let A = { x: 0, y: 0 }, B = { x: 0, y: 0 }, dir = { x: 1, y: 0 }, ang = 0;
+    let idx = 0, dur = DUR_BASE, t0 = 0, down = false, judged = false, gest = null, cool = 0, sayT = 0;
+    const trail = [], sparks = [];
+    const snd = (n) => { try { AU.sfx(n); } catch (e) {} };
 
-    function newLine() {
-      if (QTE.done) return;
-      step++;
-      if (step > count) { qteFinish('perfect'); return; }
-      const r = box.getBoundingClientRect();
-      const cx = r.width / 2, cy = r.height / 2;
-      const base = [-90, -50, 0, 45, 90, 135, 180, 225, 270].map((d) => d * Math.PI / 180);
-      const ang = base[Math.floor(Math.random() * base.length)] + (Math.random() - .5) * 0.34;
-      len = Math.min(r.width, r.height) * 0.62;
-      ox = cx - Math.cos(ang) * len / 2;
-      oy = cy - Math.sin(ang) * len / 2;
-      dir = { x: Math.cos(ang), y: Math.sin(ang) };
-      if (lineEl) lineEl.remove();
-      lineEl = document.createElement('div');
-      lineEl.className = 'qs-line';
-      lineEl.style.left = ox + 'px';
-      lineEl.style.top = oy + 'px';
-      lineEl.style.width = len + 'px';
-      lineEl.style.transform = 'rotate(' + (ang * 180 / Math.PI).toFixed(1) + 'deg)';
-      lineEl.innerHTML = '<i class="qs-spark"></i><i class="qs-dot"></i><i class="qs-head"></i>';
-      box.appendChild(lineEl);
-      t0 = performance.now();
-      if (pips[step - 1]) pips[step - 1].classList.add('now');
-      AU.sfx('qteSlash');
+    function say(text, kind) {
+      if (!callout) return;
+      callout.textContent = text;
+      callout.className = 'qs-callout show ' + (kind || '');
+      clearTimeout(sayT);
+      sayT = setTimeout(() => { callout.className = 'qs-callout'; }, 560);
     }
+
+    function fit() {
+      W = Math.max(120, Math.round(box.offsetWidth || 360));
+      H = Math.max(120, Math.round(box.offsetHeight || 360));
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      cv.style.width = W + 'px'; cv.style.height = H + 'px';
+      cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    /* 화면 좌표 → 스테이지 내부 좌표 (모달 등장 애니메이션의 scale 보정) */
+    function local(e) {
+      const r = box.getBoundingClientRect();
+      const sx = r.width ? W / r.width : 1, sy = r.height ? H / r.height : 1;
+      return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+    }
+    function proj(x, y) {
+      const dx = x - A.x, dy = y - A.y;
+      return { t: (dx * dir.x + dy * dir.y) / len, d: Math.abs(-dx * dir.y + dy * dir.x) };
+    }
+
+    function newStrike() {
+      if (QTE.done) return;
+      judged = false; gest = null; down = false; cool = 0;
+      trail.length = 0; sparks.length = 0;
+      fit();
+      const cx = W / 2, cy = H / 2;
+      len = Math.min(W, H) * 0.62;
+      tol = Math.max(24, Math.min(W, H) * 0.095);
+      const base = [-90, -56, -28, 0, 26, 54, 90, 126, 152, 206, 234];
+      ang = base[Math.floor(Math.random() * base.length)] + (Math.random() - .5) * 0.2;
+      const rad = ang * Math.PI / 180;
+      dir = { x: Math.cos(rad), y: Math.sin(rad) };
+      A = { x: cx - dir.x * len / 2, y: cy - dir.y * len / 2 };
+      B = { x: cx + dir.x * len / 2, y: cy + dir.y * len / 2 };
+      dur = DUR_BASE; t0 = performance.now();
+      const half = (len / 2).toFixed(1);
+      marks.innerHTML =
+        '<div class="qs-line" style="left:' + A.x.toFixed(1) + 'px;top:' + A.y.toFixed(1) + 'px;width:' + len.toFixed(1) + 'px;height:7px;transform:rotate(' + ang.toFixed(1) + 'deg);--len:' + len.toFixed(0) + 'px">' +
+          '<i class="qs-h a" style="width:' + half + 'px"></i>' +
+          '<i class="qs-h b" style="left:' + half + 'px;width:' + half + 'px"></i>' +
+          '<i class="qs-blade"></i>' +
+          '<i class="qs-seam"></i>' +
+          '<i class="qs-flow" style="animation-duration:' + (DUR_BASE / 1000) + 's"></i>' +
+        '</div>' +
+        '<div class="qs-start" style="left:' + A.x.toFixed(1) + 'px;top:' + A.y.toFixed(1) + 'px">' +
+          '<i class="qs-ring"></i><i class="qs-arrow" style="transform:rotate(' + ang.toFixed(1) + 'deg)"></i><b>시작</b>' +
+        '</div>' +
+        '<div class="qs-goal" style="left:' + B.x.toFixed(1) + 'px;top:' + B.y.toFixed(1) + 'px">' +
+          '<i class="qs-ring"></i><i class="qs-ping"></i><b>끝</b>' +
+        '</div>';
+      if (clockFill) clockFill.style.width = '100%';
+      if (stepEl) stepEl.textContent = (idx + 1) + ' / ' + count;
+      if (pips[idx]) { pips[idx].classList.remove('whiff'); pips[idx].classList.add('now'); }
+      snd('qteSlash');
+    }
+
+    function spark(x, y, n, colors) {
+      const now = performance.now();
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 260;
+        sparks.push({
+          x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          t: now, life: 260 + Math.random() * 300, size: 1.2 + Math.random() * 2.6,
+          c: colors[Math.floor(Math.random() * colors.length)]
+        });
+      }
+    }
+
+    function draw(now) {
+      cctx.clearRect(0, 0, W, H);
+      /* 검기 잔상 — 손가락/마우스를 따라오는 붉은 궤적 */
+      const LIFE = 300;
+      cctx.globalCompositeOperation = 'lighter';
+      cctx.lineCap = 'round';
+      const pass = [
+        { w: 26, col: '255,30,70', a: 0.5 },
+        { w: 12, col: '255,105,130', a: 0.82 },
+        { w: 4, col: '255,250,246', a: 1 }
+      ];
+      for (let k = 0; k < pass.length; k++) {
+        for (let i = 1; i < trail.length; i++) {
+          const a = trail[i - 1], b = trail[i];
+          const age = (now - b.t) / LIFE;
+          if (age >= 1) continue;
+          const al = (1 - age) * pass[k].a;
+          if (al <= 0.01) continue;
+          cctx.strokeStyle = 'rgba(' + pass[k].col + ',' + al.toFixed(3) + ')';
+          cctx.lineWidth = (pass[k].w * (1 - age)) + 1;
+          cctx.beginPath(); cctx.moveTo(a.x, a.y); cctx.lineTo(b.x, b.y); cctx.stroke();
+        }
+      }
+      /* 파편 */
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        const p = (now - s.t) / s.life;
+        if (p >= 1) { sparks.splice(i, 1); continue; }
+        s.x += s.vx * 0.016; s.y += s.vy * 0.016;
+        s.vx *= 0.93; s.vy = s.vy * 0.93 + 26;
+        cctx.globalAlpha = 1 - p;
+        cctx.fillStyle = s.c;
+        cctx.beginPath(); cctx.arc(s.x, s.y, s.size * (1 - p * 0.6), 0, Math.PI * 2); cctx.fill();
+      }
+      cctx.globalAlpha = 1;
+      cctx.globalCompositeOperation = 'source-over';
+    }
+
     function tick() {
       if (QTE.done) return;
-      const p = (performance.now() - t0) / DUR;
-      if (clock) clock.style.width = Math.max(0, 100 - p * 100) + '%';
-      if (p >= 1) { qteFinish('fail'); return; }
+      const now = performance.now();
+      const p = (now - t0) / dur;
+      if (clockFill) clockFill.style.width = Math.max(0, (1 - p) * 100).toFixed(1) + '%';
+      draw(now);
+      if (p >= 1) { QTE.raf = 0; qteFinish('fail'); return; }
       QTE.raf = requestAnimationFrame(tick);
     }
-    let down = false, sx = 0, sy = 0;
-    const onDown = (e) => { down = true; sx = e.clientX; sy = e.clientY; e.preventDefault(); };
-    const onUp = (e) => {
-      if (!down || QTE.done) return;
+
+    function doCut(pt) {
+      if (QTE.done || judged) return;
+      judged = true; down = false;
+      if (pips[idx]) { pips[idx].classList.remove('now'); pips[idx].classList.add('ok'); }
+      if (marks.firstChild) marks.firstChild.classList.add('cut');
+      if (flashEl) { flashEl.classList.remove('go'); void flashEl.offsetWidth; flashEl.classList.add('go'); }
+      spark(pt.x, pt.y, 26, ['#fff6e8', '#ffd0d8', '#ff3b5c', '#ffe9a8']);
+      say('베었다', 'cut');
+      snd('qteCut');
+      const qin = $('.qte-inner');
+      if (qin) { qin.classList.remove('punch'); void qin.offsetWidth; qin.classList.add('punch'); }
+      idx++;
+      if (idx >= count) { QTE.timeout = setTimeout(() => qteFinish('perfect'), 220); return; }
+      QTE.timeout = setTimeout(newStrike, 240);
+    }
+
+    function whiff(x, y) {
+      const now = performance.now();
+      if (now < cool) return;
+      cool = now + 480;
+      gest = null; down = false;
+      trail.length = 0;
+      dur = Math.max(620, dur - 240);
+      say('빗나감 · 시간 −0.24s', 'whiff');
+      snd('qteWhiff');
+      spark(x, y, 8, ['#ff6b81', '#8a1030', '#ffb0b8']);
+      const qin = $('.qte-inner');
+      if (qin) { qin.classList.remove('bad'); void qin.offsetWidth; qin.classList.add('bad'); }
+    }
+
+    function begin(e) {
+      if (QTE.done || judged) return;
+      const p = local(e);
+      down = true;
+      gest = { minT: 1, maxT: 0, maxD: 0, n: 0, dist: 0, last: null };
+      trail.length = 0;
+      trail.push({ x: p.x, y: p.y, t: performance.now() });
+      e.preventDefault();
+    }
+    function move(e) {
+      if (QTE.done || judged) return;
+      const p = local(e);
+      const now = performance.now();
+      if (down) { trail.push({ x: p.x, y: p.y, t: now }); if (trail.length > 90) trail.shift(); }
+      if (!down || !gest) return;
+      const q = proj(p.x, p.y);
+      gest.minT = Math.min(gest.minT, q.t);
+      gest.maxT = Math.max(gest.maxT, q.t);
+      if (q.t >= 0.02 && q.t <= 1.04) gest.maxD = Math.max(gest.maxD, q.d);
+      if (gest.last) gest.dist += Math.hypot(p.x - gest.last.x, p.y - gest.last.y);
+      gest.last = { x: p.x, y: p.y };
+      gest.n++;
+      if (gest.n < 2) return;
+      const span = gest.maxT - gest.minT;
+      if (now < cool) return;
+      /* 명백한 헛스와이프 — 궤적에서 크게 벗어난 채로 이동 */
+      if (gest.dist > 70 && q.t < 1.02 && q.d > tol * 1.85) { whiff(p.x, p.y); return; }
+      if (gest.maxT >= 0.94) {
+        if (gest.maxD <= tol && span >= 0.5) doCut(p);
+        else if (gest.maxD > tol * 1.2) whiff(p.x, p.y);
+      }
+    }
+    function end(e) {
+      if (!down) return;
       down = false;
-      const dx = e.clientX - sx, dy = e.clientY - sy;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 34) { return; }
-      const dot = (dx * dir.x + dy * dir.y) / dist;
-      if (dot < 0.78) { qteFinish('fail'); return; }
-      if (lineEl) { lineEl.classList.add('cut'); }
-      if (pips[step - 1]) { pips[step - 1].classList.remove('now'); pips[step - 1].classList.add('ok'); }
-      AU.sfx('metalSlash');
-      const p = centerOf(box);
-      try { VFX.slash(p.x + (Math.random() - .5) * 80, p.y + (Math.random() - .5) * 60, { color: '#ffe0e6', color2: '#ff2e52', r: 120 }); } catch (err) {}
-      if (step >= count) { setTimeout(() => qteFinish('perfect'), 90); return; }
-      setTimeout(newLine, 110);
-    };
-    box.addEventListener('pointerdown', onDown);
-    box.addEventListener('pointerup', onUp);
-    box.addEventListener('pointercancel', () => { down = false; });
+      if (QTE.done || judged || !gest) { gest = null; return; }
+      const span = gest.maxT - gest.minT;
+      const last = gest.last || { x: B.x, y: B.y };
+      if (gest.maxT >= 0.9 && gest.maxD <= tol && span >= 0.45) { doCut({ x: B.x, y: B.y }); return; }
+      if (gest.maxD > tol * 1.6 && gest.dist > 60) { whiff(last.x, last.y); return; }
+      if (gest.maxD <= tol) {
+        if (gest.maxT >= 0.55) say('끝 링까지!', 'hint');
+        else if (span > 0.18) say('시작 링에서 끝 링까지', 'hint');
+      }
+      gest = null;
+    }
+
+    box.addEventListener('pointerdown', begin);
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
     QTE.cleanup = () => {
-      box.removeEventListener('pointerdown', onDown);
-      box.removeEventListener('pointerup', onUp);
+      box.removeEventListener('pointerdown', begin);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      clearTimeout(sayT);
     };
-    newLine();
+    newStrike();
     QTE.raf = requestAnimationFrame(tick);
   }
 
-  /* ── 성좌: 별자리 룬 잇기 (3~6점) ── */
+  /* ── 성좌: 진짜 별자리 패턴을 순서대로 잇기 ── */
+  const RUNE_SETS = {
+    3: [{ name: '삼각좌', pts: [[18, 82], [50, 14], [84, 78]] }],
+    4: [
+      { name: '페가수스의 사각형', pts: [[16, 26], [82, 20], [74, 78], [20, 84]] },
+      { name: '거문고자리', pts: [[50, 8], [32, 34], [62, 40], [40, 68]] }
+    ],
+    5: [
+      { name: '카시오페이아', pts: [[10, 32], [30, 62], [50, 30], [70, 62], [90, 32]] },
+      { name: '백조자리', pts: [[50, 6], [45, 34], [10, 46], [52, 40], [88, 50]] },
+      { name: '오리온', pts: [[22, 16], [76, 14], [58, 38], [48, 40], [38, 42]] }
+    ],
+    6: [
+      { name: '북두칠성', pts: [[20, 26], [26, 50], [46, 54], [54, 30], [68, 22], [86, 18]] },
+      { name: '오리온', pts: [[22, 14], [78, 12], [62, 40], [50, 42], [38, 44], [72, 80]] }
+    ]
+  };
   function qteRune(stage, n) {
-    stage.innerHTML = '<div class="q-rune2"><svg class="qr-svg" id="qrSvg" viewBox="0 0 100 100" preserveAspectRatio="none"></svg><div class="qr-dots" id="qrDots"></div><div class="qr-tip">1번 별부터 순서대로 이어라</div></div>';
-    const wrapEl = $('.q-rune2', stage);
-    const dotsBox = $('#qrDots');
-    const svg = $('#qrSvg');
+    const set = RUNE_SETS[n] || RUNE_SETS[5];
+    const pick = set[Math.floor(Math.random() * set.length)];
+    stage.innerHTML = '<div class="q-rune2" id="qrWrap">' +
+      '<div class="qr-clock" id="qrClock"><i></i></div>' +
+      '<svg class="qr-svg" id="qrSvg">' +
+        '<defs>' +
+          '<linearGradient id="qrGrad" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0" stop-color="#fffbe8"/><stop offset=".5" stop-color="#ffe9a8"/><stop offset="1" stop-color="#cfc4ff"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="qrBeamGrad" x1="0" y1="0" x2="1" y2="0">' +
+            '<stop offset="0" stop-color="#cfc4ff"/><stop offset="1" stop-color="#ffffff"/>' +
+          '</linearGradient>' +
+        '</defs>' +
+        '<g id="qrLines"></g>' +
+        '<line class="qr-beam" id="qrBeam" pathLength="1"></line>' +
+        '<circle class="qr-beam-head" id="qrBeamHead" r="4"></circle>' +
+        '<g id="qrFx"></g>' +
+      '</svg>' +
+      '<div class="qr-dots" id="qrDots"></div>' +
+      '<div class="qr-fx" id="qrDomFx"></div>' +
+      '<div class="qr-name" id="qrName">' + esc(pick.name) + '</div>' +
+      '<div class="qr-step" id="qrStepTxt">연결 0 / ' + n + '</div>' +
+      '<div class="qr-tip"><b>1</b>번 별부터 순서대로 — 별을 눌러도, 끌어도 된다</div>' +
+      '<div class="qr-callout" id="qrCallout"></div>' +
+      '</div>';
+    const wrap = $('#qrWrap'), svg = $('#qrSvg'), dotsBox = $('#qrDots'), beam = $('#qrBeam'), beamHead = $('#qrBeamHead');
+    const linesG = $('#qrLines'), fxG = $('#qrFx'), domFx = $('#qrDomFx'), clockFill = $('#qrClock i');
+    const nameEl = $('#qrName'), stepTxt = $('#qrStepTxt'), callout = $('#qrCallout');
+    const NS = 'http://www.w3.org/2000/svg';
     const root = $('#qte');
-    const pts = [];
-    const cx = 50, cy = 50;
-    const radii = [30, 36, 26, 33, 38, 27];
-    for (let i = 0; i < n; i++) {
-      const base = (-90 + i * (360 / n)) * Math.PI / 180;
-      const jitter = (Math.random() - .5) * 0.5;
-      const rr = radii[i % radii.length];
-      pts.push([cx + Math.cos(base + jitter) * rr, cy + Math.sin(base + jitter) * rr]);
+    let W = 420, H = 380, pts = [], step = 0, down = false, done = false, fin = 0;
+    let total = 2400 + n * 900, t0 = performance.now(), cursor = null;
+    const snd = (s) => { try { AU.sfx(s); } catch (e) {} };
+
+    /* 별자리 좌표: 회전 + 좌우 반전 + 정규화 */
+    function place() {
+      const raw = pick.pts.map((p) => p.slice());
+      const rot = (Math.floor(Math.random() * 4) * 90 + (Math.random() - .5) * 24) * Math.PI / 180;
+      const mir = Math.random() < .5 ? -1 : 1;
+      const c = Math.cos(rot), s = Math.sin(rot);
+      const out = raw.map((p) => {
+        const dx = (p[0] - 50) * mir, dy = (p[1] - 50);
+        return [dx * c - dy * s, dx * s + dy * c];
+      });
+      const xs = out.map((p) => p[0]), ys = out.map((p) => p[1]);
+      const minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+      const minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+      const sc = Math.min(74 / Math.max(1, maxX - minX), 74 / Math.max(1, maxY - minY));
+      const mx = (minX + maxX) / 2, my = (minY + maxY) / 2;
+      W = Math.max(160, wrap.offsetWidth || 360);
+      H = Math.max(160, wrap.offsetHeight || 360);
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      const pad = 34;
+      const side = Math.max(80, Math.min(W, H) - pad * 2);
+      const ox = (W - side) / 2, oy = (H - side) / 2;
+      pts = out.map((p) => ({
+        x: +(ox + (50 + (p[0] - mx) * sc) / 100 * side).toFixed(1),
+        y: +(oy + (50 + (p[1] - my) * sc) / 100 * side).toFixed(1)
+      }));
     }
-    dotsBox.innerHTML = pts.map((p, i) => '<button type="button" class="qr-dot" data-n="' + (i + 1) + '" style="left:' + p[0] + '%;top:' + p[1] + '%"><span>' + (i + 1) + '</span></button>').join('');
-    const dots = $$('.qr-dot', stage);
-    let step = 0, down = false;
-    function center(el) { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.max(r.width, r.height) / 2 }; }
-    function hit(idx, x, y) {
-      const c = center(dots[idx]);
-      return Math.hypot(x - c.x, y - c.y) <= Math.max(26, c.r * 1.5);
-    }
-    function drawLine(i) {
-      const r = wrapEl.getBoundingClientRect();
-      const c1 = center(dots[i]), c0 = center(dots[i - 1]);
-      const x1 = (c1.x - r.left) / r.width * 100, y1 = (c1.y - r.top) / r.height * 100;
-      const x0 = (c0.x - r.left) / r.width * 100, y0 = (c0.y - r.top) / r.height * 100;
-      svg.insertAdjacentHTML('beforeend', '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x1 + '" y2="' + y1 + '" class="qr-line"/>');
-    }
-    function advance() {
-      if (QTE.done) return;
-      dots[step].classList.add('lit');
-      AU.sfx('runeNote' + Math.min(6, step + 1));
-      if (step > 0) drawLine(step);
-      step++;
-      if (step >= n) { setTimeout(() => qteFinish('perfect'), 120); return; }
-      dots[step].classList.add('next');
-    }
-    const onDown = (e) => {
-      if (QTE.done) return;
-      if (!hit(step, e.clientX, e.clientY)) {
-        /* 오인식 방지 — 살짝 빗나가면 다음 별을 다시 노리게 둔다 */
-        const near = dots.findIndex((d, i) => i > step && hit(i, e.clientX, e.clientY));
-        if (near === step + 1) { step = near; down = true; advance(); }
-        return;
+    function center(i) { return pts[i]; }
+    function hitR() { return Math.max(32, Math.min(W, H) * 0.075); }
+    function hitIdx(x, y) {
+      for (let i = 0; i < pts.length; i++) {
+        if (Math.hypot(x - pts[i].x, y - pts[i].y) <= hitR() + 18) return i;
       }
-      down = true; advance();
+      return -1;
+    }
+    function local(e) {
+      const r = wrap.getBoundingClientRect();
+      const sx = r.width ? W / r.width : 1, sy = r.height ? H / r.height : 1;
+      return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+    }
+
+    /* 연결선 (빛줄기 + 유리 같은 안쪽 선) */
+    function drawLink(i, j) {
+      const a = center(i), b = center(j);
+      const g = document.createElementNS(NS, 'line');
+      g.setAttribute('x1', a.x); g.setAttribute('y1', a.y);
+      g.setAttribute('x2', b.x); g.setAttribute('y2', b.y);
+      g.setAttribute('class', 'qr-glow');
+      linesG.appendChild(g);
+      const l = document.createElementNS(NS, 'line');
+      l.setAttribute('x1', a.x); l.setAttribute('y1', a.y);
+      l.setAttribute('x2', b.x); l.setAttribute('y2', b.y);
+      l.setAttribute('pathLength', '1');
+      l.setAttribute('class', 'qr-line');
+      l.style.animationDelay = '0ms';
+      linesG.appendChild(l);
+    }
+    function burstAt(i) {
+      const p = center(i);
+      const ring = document.createElement('i');
+      ring.className = 'qr-burst';
+      ring.style.left = p.x + 'px'; ring.style.top = p.y + 'px';
+      domFx.appendChild(ring);
+      setTimeout(() => ring.remove(), 620);
+      for (let k = 0; k < 9; k++) {
+        const sp = document.createElement('i');
+        const a = (k / 9) * Math.PI * 2 + Math.random() * .5;
+        const d = 22 + Math.random() * 26;
+        sp.className = 'qr-spark';
+        sp.style.left = p.x + 'px'; sp.style.top = p.y + 'px';
+        sp.style.setProperty('--dx', (Math.cos(a) * d).toFixed(0) + 'px');
+        sp.style.setProperty('--dy', (Math.sin(a) * d).toFixed(0) + 'px');
+        domFx.appendChild(sp);
+        setTimeout(() => sp.remove(), 700);
+      }
+      /* 잔광 파동 */
+      const wave = document.createElement('i');
+      wave.className = 'qr-wave';
+      wave.style.left = p.x + 'px'; wave.style.top = p.y + 'px';
+      domFx.appendChild(wave);
+      setTimeout(() => wave.remove(), 720);
+    }
+    function say(text, kind) {
+      if (!callout) return;
+      callout.textContent = text;
+      callout.className = 'qr-callout show ' + (kind || '');
+      clearTimeout(say._t);
+      say._t = setTimeout(() => { callout.className = 'qr-callout'; }, 700);
+    }
+
+    function advance() {
+      if (QTE.done || done) return;
+      const dot = dots[step];
+      if (dot) { dot.classList.remove('next'); dot.classList.add('lit'); }
+      burstAt(step);
+      snd('runeNote' + Math.min(6, step + 1));
+      if (step > 0) drawLink(step - 1, step);
+      step++;
+      if (step >= n) { finale(); return; }
+      dots[step].classList.add('next');
+      if (stepTxt) stepTxt.textContent = '연결 ' + step + ' / ' + n;
+    }
+    function finale() {
+      done = true; down = false;
+      wrap.classList.add('finale');
+      if (beam) beam.style.opacity = '0';
+      if (beamHead) beamHead.style.opacity = '0';
+      say('별자리 완성 — ' + pick.name, 'final');
+      snd('runeComplete');
+      const all = document.createElement('div');
+      all.className = 'qr-complete';
+      all.innerHTML = '<b>' + esc(pick.name) + '</b><span>성좌가 빛난다</span>';
+      wrap.appendChild(all);
+      fin = 1;
+      QTE.timeout = setTimeout(() => { qteFinish('perfect'); }, 400);
+    }
+
+    function tick() {
+      if (QTE.done) return;
+      const p = (performance.now() - t0) / total;
+      if (clockFill) clockFill.style.width = Math.max(0, (1 - Math.min(1, p)) * 100).toFixed(1) + '%';
+      if (p >= 1 && !done) { qteFinish('fail'); return; }
+      QTE.raf = requestAnimationFrame(tick);
+    }
+
+    function beamTo(p) {
+      if (!beam) return;
+      const last = step > 0 ? center(step - 1) : center(0);
+      if (!p) { beam.style.opacity = '0'; if (beamHead) beamHead.style.opacity = '0'; return; }
+      beam.setAttribute('x1', last.x); beam.setAttribute('y1', last.y);
+      beam.setAttribute('x2', p.x); beam.setAttribute('y2', p.y);
+      beam.style.opacity = '1';
+      if (beamHead) { beamHead.setAttribute('cx', p.x); beamHead.setAttribute('cy', p.y); beamHead.style.opacity = '1'; }
+    }
+
+    const onDown = (e) => {
+      if (QTE.done || done) return;
+      const p = local(e);
+      if (Math.hypot(p.x - pts[step].x, p.y - pts[step].y) <= hitR()) {
+        down = true; advance(); e.preventDefault(); return;
+      }
+      const i = hitIdx(p.x, p.y);
+      if (i >= 0 && i !== step) {
+        const d = dots[i];
+        d.classList.remove('bad'); void d.offsetWidth; d.classList.add('bad');
+        say((i + 1) + '번이 아니라 ' + (step + 1) + '번 별', 'bad');
+        snd('qteWhiff');
+      }
     };
     const onMove = (e) => {
-      if (!down || QTE.done || step >= n) return;
-      if (hit(step, e.clientX, e.clientY)) advance();
+      if (QTE.done || done) return;
+      const p = local(e);
+      cursor = p;
+      beamTo(p);
+      if (!down) return;
+      if (Math.hypot(p.x - pts[step].x, p.y - pts[step].y) <= hitR()) advance();
     };
     const onUp = () => { down = false; };
+    const onLeave = () => { if (!down) beamTo(null); };
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerup', onUp);
     root.addEventListener('pointercancel', onUp);
+    wrap.addEventListener('pointerleave', onLeave);
     QTE.cleanup = () => {
       root.removeEventListener('pointerdown', onDown);
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerup', onUp);
       root.removeEventListener('pointercancel', onUp);
+      wrap.removeEventListener('pointerleave', onLeave);
     };
+
+    place();
+    dotsBox.innerHTML = pts.map((p, i) => '<button type="button" class="qr-dot" data-n="' + (i + 1) + '" style="left:' + p.x + 'px;top:' + p.y + 'px">' +
+      '<i class="qr-halo"></i><i class="qr-ping"></i><span>' + (i + 1) + '</span></button>').join('');
+    const dots = $$('.qr-dot', stage);
     dots[0].classList.add('next');
-    QTE.timeout = setTimeout(() => { if (!QTE.done) qteFinish('fail'); }, 2200 + n * 900);
+    beamTo(null);
+    t0 = performance.now();
+    QTE.raf = requestAnimationFrame(tick);
   }
 
-  /* ── 기갑: 연속 조준 원 ── */
+  /* ── 기갑: 연속 조준 원 — PERFECT 밴드가 보이는 조준 ── */
   function qteAim(stage, count) {
-    stage.innerHTML = '<div class="q-aim2"><div class="qa-ring-target"></div><div class="qa-ring" id="qaRing"></div><div class="qa-core"></div>' +
+    const R0 = 96, Rt = 30, TOL = 18, DUR = 980;
+    stage.innerHTML = '<div class="q-aim2"><div class="qa-clock" id="qaClock"><i></i></div>' +
+      '<div class="qa-band" id="qaBand" style="width:' + ((Rt + TOL) * 2) + 'px;height:' + ((Rt + TOL) * 2) + 'px"></div>' +
+      '<div class="qa-ticks"></div>' +
+      '<div class="qa-ring-target"></div><div class="qa-ring" id="qaRing"></div><div class="qa-core"></div>' +
       '<div class="qa-pips">' + Array.from({ length: count }, (_, i) => '<i data-p="' + i + '"></i>').join('') + '</div>' +
-      '<div class="qa-num" id="qaNum">1 / ' + count + '</div><div class="qa-tip">목표 테두리에 겹칠 때 탭</div></div>';
-    const root = $('#qte'), ring = $('#qaRing'), num = $('#qaNum');
-    const pips = $$('.qa-pips i', stage);
-    const R0 = 96, Rt = 30, TOL = 17, DUR = 980;
-    let hitN = 0, t0 = performance.now(), rNow = R0;
+      '<div class="qa-num" id="qaNum">1 / ' + count + '</div>' +
+      '<div class="qa-mark" id="qaMark">PERFECT</div>' +
+      '<div class="qa-tip">금빛 원이 목표 테두리에 닿을 때 탭 — 밴드 안이면 인정</div></div>';
+    const root = $('#qte'), ring = $('#qaRing'), num = $('#qaNum'), band = $('#qaBand');
+    const mark = $('#qaMark'), clockFill = $('#qaClock i'), pips = $$('.qa-pips i', stage);
+    let hitN = 0, t0 = performance.now(), rNow = R0, cool = false;
     function tick() {
       if (QTE.done) return;
       const p = (performance.now() - t0) / DUR;
       rNow = R0 - (R0 + 6) * p;
-      if (ring) { ring.style.width = Math.max(0, rNow) * 2 + 'px'; ring.style.height = Math.max(0, rNow) * 2 + 'px'; }
+      if (ring) {
+        ring.style.width = Math.max(0, rNow) * 2 + 'px';
+        ring.style.height = Math.max(0, rNow) * 2 + 'px';
+        const near = Math.abs(rNow - Rt) <= TOL;
+        ring.classList.toggle('hot', near);
+        if (band) band.classList.toggle('near', Math.abs(rNow - Rt) <= TOL * 1.6);
+      }
+      if (clockFill) clockFill.style.width = Math.max(0, (1 - p) * 100).toFixed(1) + '%';
       if (p > 1.08) { qteFinish('fail'); return; }
       QTE.raf = requestAnimationFrame(tick);
     }
     QTE.raf = requestAnimationFrame(tick);
+    function flashMark(text, cls) {
+      if (!mark) return;
+      mark.textContent = text;
+      mark.className = 'qa-mark show ' + (cls || '');
+      clearTimeout(flashMark._t);
+      flashMark._t = setTimeout(() => { mark.className = 'qa-mark'; }, 460);
+    }
     const onTap = () => {
-      if (QTE.done) return;
+      if (QTE.done || cool) return;
+      const qin = $('.qte-inner');
       if (Math.abs(rNow - Rt) <= TOL) {
         hitN++;
         if (pips[hitN - 1]) pips[hitN - 1].classList.add('ok');
+        if (band) { band.classList.remove('hit'); void band.offsetWidth; band.classList.add('hit'); }
         AU.sfx('qteAim' + Math.min(4, hitN));
-        const p = centerOf(root);
-        try { VFX.impact(p.x, p.y, { color: '#ffd479', r: 60, n: 10 }); } catch (e) {}
+        flashMark(hitN >= count ? 'PERFECT' : 'HIT', hitN >= count ? 'perfect' : '');
+        if (qin) { qin.classList.remove('punch'); void qin.offsetWidth; qin.classList.add('punch'); }
         if (hitN >= count) { qteFinish('perfect'); return; }
         if (num) num.textContent = (hitN + 1) + ' / ' + count;
-        t0 = performance.now(); rNow = R0;
+        cool = true;
+        setTimeout(() => { cool = false; t0 = performance.now(); rNow = R0; }, 90);
       } else {
         AU.sfx('block');
         qteFinish('fail');

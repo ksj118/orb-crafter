@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07060c">
 <title>오브 크래프터 · ORB CRAFTER</title>
-<meta name="description" content="오브를 발라 카드를 개조하는 다크 판타지 로그라이크 덱빌더. 시드마다 순서가 바뀌는 8구역 테마 던전, 89종 전술 카드, 오브 각성 QTE, 창고 대장간. 8구역 최종 보스를 잡으면 진엔딩. 죽으면 전부 잃는다.">
-<meta property="og:title" content="오브 크래프터 v6.0 · ORB CRAFTER">
-<meta property="og:description" content="8구역 테마 셔플 · 89종 전술 카드 · 오브 QTE 각성 · 창고 대장간 — 죽으면 전부 잃는다. 다크 판타지 로그라이크 덱빌더.">
+<meta name="description" content="오브를 발라 카드를 개조하는 다크 판타지 로그라이크 덱빌더. 시드마다 순서가 바뀌는 8구역 테마 던전, 91종 전술 카드, 시작 링→끝 링 판정의 오브 QTE 액션, 창고 대장간. 8구역 최종 보스를 잡으면 진엔딩. 죽으면 전부 잃는다.">
+<meta property="og:title" content="오브 크래프터 v6.1 · ORB CRAFTER">
+<meta property="og:description" content="8구역 테마 셔플 · 91종 전술 카드 · 손맛 QTE 3종(혈검·성좌·기갑) · 창고 대장간 — 죽으면 전부 잃는다. 다크 판타지 로그라이크 덱빌더.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="assets/art/arena_wall.webp">
 <meta name="twitter:card" content="summary_large_image">
@@ -106,7 +106,7 @@
     </div>
     <div class="title-foot">
       <button class="support-link" data-support>☕ 개발자 커피 한 잔 후원</button>
-      <div class="ver-line">v6.0 8구역 테마 · 전술 기믹 · 오브 QTE 각성 · 대장간</div>
+      <div class="ver-line">v6.1 손맛 QTE 3종 리뉴얼 · 8구역 테마 · 전술 기믹 · 대장간</div>
     </div>
   </section>
 
@@ -329,9 +329,10 @@
 <div id="hitVignette"></div>
 <div id="caFlash"></div>
 
-<!-- ══════════════ v5.0 QTE — 고코스트/희귀/타락 카드 손맛 액션 ══════════════ -->
+<!-- ══════════════ QTE — 고코스트/희귀/타락 카드 손맛 액션 (v6.1 리뉴얼) ══════════════ -->
 <div id="qte" class="qte hidden" aria-live="polite">
   <div class="qte-veil"></div>
+  <div class="qte-flash" id="qteFlash" aria-hidden="true"></div>
   <div class="qte-inner">
     <div class="qte-head"><span class="qte-kind" id="qteKind">베기</span><span class="qte-card" id="qteCard">—</span></div>
     <div class="qte-hint" id="qteHint">노란 박자에 맞춰 화면을 스와이프!</div>
