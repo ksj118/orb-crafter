@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07060c">
 <title>오브 크래프터 · ORB CRAFTER</title>
-<meta name="description" content="오브를 발라 카드를 개조하는 다크 판타지 로그라이크 덱빌더. 운과 실력, 둘 다 없으면 죽는다.">
+<meta name="description" content="오브를 발라 카드를 개조하는 다크 판타지 로그라이크 덱빌더. 5×5 던전을 탐험해 탈출하고, 창고에 전리품을 쌓고, 출격 코스트 안에서 편성해 보스를 잡는다. 죽으면 전부 잃는다.">
 <meta property="og:title" content="오브 크래프터 · ORB CRAFTER">
-<meta property="og:description" content="카드에 오브를 발라 영구 개조하는 다크 판타지 로그라이크 덱빌더. 운과 실력, 둘 다 없으면 죽는다.">
+<meta property="og:description" content="5×5 던전 탈출 · 창고 · 출격 코스트 — 죽으면 전부 잃는다. 다크 판타지 로그라이크 덱빌더.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="assets/art/arena_wall.webp">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,6 +21,7 @@
 <link rel="preload" as="image" href="assets/art/arena_wall.webp">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/v4.css">
+<link rel="stylesheet" href="css/v5.css">
 </head>
 <body data-screen="title">
 
@@ -57,10 +58,13 @@
   <div class="hud-mid">
     <div class="act-plaque">
       <span class="ap-rune">◆</span>
-      <span id="tbAct">ACT 1</span>
+      <span id="tbAct">구역 1</span>
       <span class="sep">·</span>
       <span id="tbStage">부패한 성벽</span>
       <span class="tb-endless hidden" id="tbEndless">심연 <b>0</b></span>
+    </div>
+    <div class="tb-threat hidden" id="tbThreat" data-tip="위협도(횃불) — 한 칸 이동할 때마다 +1. 높아질수록 적의 체력과 공격이 강해진다.">
+      <span class="tbt-ic">♨</span><span>위협 <b id="tbThreatLv">0</b></span>
     </div>
   </div>
   <div class="hud-right">
@@ -84,7 +88,7 @@
       <p class="logo-kr">오브 크래프터</p>
       <p class="tagline">운과 실력, 둘 다 없으면 죽는다</p>
       <div class="title-btns">
-        <button class="btn btn-primary big" id="btnNew">새 런 시작</button>
+        <button class="btn btn-primary big" id="btnNew">새 출격</button>
         <button class="btn btn-ghost hidden" id="btnContinue">이어하기</button>
         <button class="btn btn-ghost" id="btnCodex">도감 · 기록</button>
       </div>
@@ -100,7 +104,7 @@
     </div>
     <div class="title-foot">
       <button class="support-link" data-support>☕ 개발자 커피 한 잔 후원</button>
-      <div class="ver-line">v4.0 패키지급 프레임 · 질감 · 키워드 도감</div>
+      <div class="ver-line">v5.0 5×5 던전 탈출 · 창고 · 하드코어</div>
     </div>
   </section>
 
@@ -111,13 +115,13 @@
     <div class="stance-row" id="stanceRow"></div>
   </section>
 
-  <!-- ══════════════ 지도 ══════════════ -->
+  <!-- ══════════════ 던전 (v5.0 5×5 그리드 · 안개) ══════════════ -->
   <section class="screen" id="scr-map">
     <div class="map-head">
-      <h2 id="mapActTitle">ACT 1</h2>
+      <h2 id="mapActTitle">구역 1</h2>
       <p id="mapActName">부패한 성벽</p>
     </div>
-    <div class="map-body" id="mapBody"></div>
+    <div class="map-body d5-body" id="mapBody"></div>
     <div class="map-foot" id="mapFoot"></div>
   </section>
 
@@ -225,6 +229,31 @@
     </div>
   </section>
 
+  <!-- ══════════════ 오브 제단 (v5.0) ══════════════ -->
+  <section class="screen" id="scr-altar">
+    <div class="altar-card">
+      <div class="altar-sig">◈</div>
+      <h2>오브의 제단</h2>
+      <p class="altar-sub">제단 위에 오브가 맥동한다. 단 하나만 가질 수 있다.</p>
+      <div class="altar-opts" id="altarOpts"></div>
+      <div class="altar-after" id="altarAfter"></div>
+    </div>
+  </section>
+
+  <!-- ══════════════ 탈출구 (v5.0) ══════════════ -->
+  <section class="screen" id="scr-exit">
+    <div class="exit-card">
+      <div class="exit-sig">⇥</div>
+      <h2>탈출구</h2>
+      <p class="exit-sub">여기서 나가면 이번 출격에서 얻은 것을 챙겨 살아 돌아간다.<br>보스를 잡지 않아도 전리품은 창고로 들어온다.</p>
+      <div class="exit-loot" id="exitLoot"></div>
+      <div class="exit-btns">
+        <button class="btn btn-primary big" id="btnExitGo">전리품 챙겨 귀환</button>
+        <button class="btn btn-ghost" id="btnExitStay">계속 탐험한다</button>
+      </div>
+    </div>
+  </section>
+
   <!-- ══════════════ 무한 심연 선택 ══════════════ -->
   <section class="screen" id="scr-endless">
     <div class="endless-panel">
@@ -278,6 +307,17 @@
 <canvas id="vfx" aria-hidden="true"></canvas>
 <div id="hitVignette"></div>
 <div id="caFlash"></div>
+
+<!-- ══════════════ v5.0 QTE — 고코스트/희귀/타락 카드 손맛 액션 ══════════════ -->
+<div id="qte" class="qte hidden" aria-live="polite">
+  <div class="qte-veil"></div>
+  <div class="qte-inner">
+    <div class="qte-head"><span class="qte-kind" id="qteKind">베기</span><span class="qte-card" id="qteCard">—</span></div>
+    <div class="qte-hint" id="qteHint">노란 박자에 맞춰 화면을 스와이프!</div>
+    <div class="qte-stage" id="qteStage"></div>
+    <div class="qte-msg" id="qteMsg"></div>
+  </div>
+</div>
 <div id="kwtips" class="hidden"></div>
 <div id="grain" aria-hidden="true"></div>
 <div id="toasts"></div>

@@ -88,41 +88,348 @@
     run.relics.push(id);
     return DB.relics[id];
   }
-  function randomRelicId(run) {
-    const pool = DB.RELIC_IDS.filter((id) => (run.relics || []).indexOf(id) < 0);
+  function randomRelicId(run, exclude) {
+    const pool = DB.RELIC_IDS.filter((id) => (run.relics || []).indexOf(id) < 0 && id !== exclude);
     if (!pool.length) return null;
     return run.rng.pick(pool);
   }
   function relicEv(ev, id, text) { ev.push({ t: 'relic', id: id, text: text || '' }); }
   function squeezeMoney(run, v) { return hasRelic(run, 'greedRing') ? Math.round(v * 0.85) : v; }
 
-  /* ───────────── 런 생성 ───────────── */
+  /* ───────────── 런 생성 (v5.0 — 구역별 5×5 던전 출격) ───────────── */
+  function blankMod() { return { d: 0, b: 0, cost: 0, ex: [], aff: null, cor: [], used: [] }; }
+
   function createRun(seed, stanceId, opts) {
     seed = seed || Math.floor(Math.random() * 2 ** 31);
+    opts = opts || {};
+    const zone = Math.max(1, opts.zone | 0 || 1);
+    const zi = DB.zoneInfo(zone);
     const st = DB.stances[stanceId];
     const run = {
       seed: seed, stance: stanceId, rng: new RNG(seed),
       hp: Math.round(st.hp * DB.BAL.playerHp), maxHp: Math.round(st.hp * DB.BAL.playerHp), gold: 30, maxEnergy: st.energy,
       energy: 0, block: 0, st: blankStatus(), charge: 0, nextEng: 0,
       deck: [], hand: [], drawPile: [], discardPile: [], exhaustPile: [],
-      orbs: [], act: 1, row: 0, node: 0, map: null, phase: 'map',
+      orbs: [], zone: zone, map: { act: zone, name: zi.name }, phase: 'map',
       combat: null, reward: null, shop: null, event: null, rest: null,
       log: [], stats: {
         kills: 0, elites: 0, bosses: 0, turns: 0, damage: 0, taken: 0, cardsPlayed: 0, orbsUsed: 0, fights: 0,
         bestHit: 0, bestHitCard: null, bestHitTo: '', cardDmg: {}
       },
       crafted: [], earned: [], tiles: [], titles: [],
-      endless: { on: false, depth: 0 }, pendingBossNoDmg: true,
+      endless: { on: zi.endless, depth: Math.max(0, zone - 3) }, pendingBossNoDmg: true,
       relics: [], relicFlags: {}, relicFx: [],
       runId: 'r' + seed + '_' + Date.now(),
-      history: []
+      history: [],
+      dungeon: null, tile: null, altar: null, exit: null, extract: null, lost: null, bossBonus: null,
+      starterUids: [], loadoutCardUids: [], loadoutRelics: []
     };
-    st.deck.forEach((id) => run.deck.push(makeCard(id)));
-    genActMap(run, 1);
+    st.deck.forEach((id) => { const c = makeCard(id); run.deck.push(c); run.starterUids.push(c.uid); });
+    /* 창고에서 꺼내 온 출격 편성 (Loadout) */
+    const lo = opts.loadout || {};
+    (lo.cards || []).forEach((wc) => {
+      if (!wc || !DB.cards[wc.id]) return;
+      const c = { uid: newUid(), id: wc.id, m: JSON.parse(JSON.stringify(wc.m || blankMod())) };
+      run.deck.push(c); run.loadoutCardUids.push(c.uid);
+    });
+    (lo.relics || []).forEach((rid) => { if (grantRelic(run, rid)) run.loadoutRelics.push(rid); });
+    genDungeon(run, zone);
     return run;
   }
 
-  /* ───────────── 지도 ───────────── */
+  /* ═════════════ v5.0 5×5 던전 그리드 — 안개 · 위협도 · 탈출구 ═════════════ */
+  function gridNeighbors(i, S) {
+    S = S || DB.D5.size;
+    const x = i % S, y = Math.floor(i / S);
+    const out = [];
+    if (x > 0) out.push(i - 1);
+    if (x < S - 1) out.push(i + 1);
+    if (y > 0) out.push(i - S);
+    if (y < S - 1) out.push(i + S);
+    return out;
+  }
+
+  function genDungeon(run, zone) {
+    const D5 = DB.D5, S = D5.size, rng = run.rng;
+    const plan = zone <= 1 ? D5.plan.z1 : zone === 2 ? D5.plan.z2 : zone === 3 ? D5.plan.z3 : D5.plan.ze;
+    const startIdx = (S - 1) * S + Math.floor(S / 2);   // 하단 중앙 출발
+    let walls = null;
+    for (let attempt = 0; attempt < 500 && !walls; attempt++) {
+      const wallN = rng.range(D5.wallsMin, D5.wallsMax);
+      const set = {}; let n = 0, guard = 0;
+      while (n < wallN && guard++ < 300) {
+        const i = rng.int(S * S);
+        if (i === startIdx || set[i]) continue;
+        set[i] = 1; n++;
+      }
+      const nb = gridNeighbors(startIdx, S).filter((j) => !set[j]);
+      if (nb.length < 2) continue;                       // 출발점 인접 통로 2개 이상
+      /* BFS — 모든 비-암벽 칸이 출발점에서 도달 가능한지 */
+      const seen = {}; seen[startIdx] = 1; const q = [startIdx]; let cnt = 1;
+      while (q.length) {
+        const c = q.shift();
+        gridNeighbors(c, S).forEach((j) => { if (!set[j] && !seen[j]) { seen[j] = 1; cnt++; q.push(j); } });
+      }
+      if (cnt !== S * S - n) continue;                   // 고립된 방 폐기
+      if (cnt < D5.roomsMin || cnt > D5.roomsMax) continue;
+      walls = set;
+    }
+    if (!walls) { walls = {}; [0, 4, 20, 24, 12].forEach((i) => { walls[i] = 1; }); }
+
+    const open = [];
+    for (let i = 0; i < S * S; i++) if (!walls[i]) open.push(i);
+    /* 출발점으로부터의 거리 */
+    const dist = {}; dist[startIdx] = 0; const q = [startIdx];
+    while (q.length) {
+      const c = q.shift();
+      gridNeighbors(c, S).forEach((j) => { if (!walls[j] && dist[j] === undefined) { dist[j] = dist[c] + 1; q.push(j); } });
+    }
+    const maxDist = Math.max.apply(null, open.map((i) => dist[i] || 0));
+    const tiles = [];
+    for (let i = 0; i < S * S; i++) {
+      tiles.push({ i: i, x: i % S, y: Math.floor(i / S), t: walls[i] ? 'wall' : 'floor', seen: false, visited: false, cleared: false });
+    }
+    const take = (cands, key) => {
+      let pool = cands.filter((i) => tiles[i].t === 'floor');
+      if (!pool.length) pool = open.filter((i) => tiles[i].t === 'floor');
+      const pick = pool.length ? rng.pick(pool) : null;
+      if (pick !== null) tiles[pick].t = key;
+      return pick;
+    };
+    tiles[startIdx].t = 'start'; tiles[startIdx].visited = true; tiles[startIdx].cleared = true;
+
+    /* 보스 — 가장 먼 쪽 */
+    const bossPool = open.filter((i) => i !== startIdx && (dist[i] || 0) >= Math.max(3, maxDist - 1));
+    const bossIdx = take(bossPool.length ? bossPool : open.filter((i) => i !== startIdx), 'boss');
+
+    /* 탈출구 — 출발점에서 2칸 이상 */
+    const exitIdx = take(open.filter((i) => i !== startIdx && i !== bossIdx && (dist[i] || 0) >= 2), 'exit');
+
+    /* 출발 인접 제단 — 초반 오브 보정 (확정 1개 이상 만질 수 있게) */
+    const startNb = gridNeighbors(startIdx, S).filter((j) => !walls[j]);
+    const nearAltar = take(startNb, 'altar');
+
+    /* 상점 — 출발점에서 2칸 이상 */
+    const shopIdx = take(open.filter((i) => i !== startIdx && i !== bossIdx && i !== exitIdx && (dist[i] || 0) >= 2), 'shop');
+    /* 두 번째 제단 */
+    for (let k = 1; k < (plan.altar || 0); k++) take(open.filter((i) => i !== startIdx && i !== exitIdx && (dist[i] || 0) >= 2), 'altar');
+    /* 이벤트 */
+    for (let k = 0; k < (plan.event || 0); k++) take(open.filter((i) => i !== startIdx && i !== exitIdx && (dist[i] || 0) >= 2), 'event');
+    /* 정예 — 출발점 인접은 피한다 */
+    for (let k = 0; k < (plan.elite || 0); k++) take(open.filter((i) => i !== startIdx && i !== exitIdx && (dist[i] || 0) >= 2 && startNb.indexOf(i) < 0), 'elite');
+    /* 나머지는 일반 전투 */
+    open.forEach((i) => { if (tiles[i].t === 'floor') tiles[i].t = 'battle'; });
+
+    run.dungeon = {
+      size: S, zone: zone, tiles: tiles, start: startIdx, boss: bossIdx, exit: exitIdx,
+      pos: { x: startIdx % S, y: Math.floor(startIdx / S) },
+      threat: 0, moves: 0, roomsCleared: 0, roomsTotal: open.length, nearAltar: nearAltar
+    };
+    run.tile = startIdx;
+    revealAround(run);
+    return run.dungeon;
+  }
+
+  function revealAround(run) {
+    const d = run.dungeon; if (!d) return;
+    const S = d.size, c = d.pos.y * S + d.pos.x;
+    d.tiles[c].seen = true;
+    gridNeighbors(c, S).forEach((j) => { d.tiles[j].seen = true; });
+  }
+
+  function tileAt(d, x, y) {
+    if (!d || x < 0 || y < 0 || x >= d.size || y >= d.size) return null;
+    return d.tiles[y * d.size + x];
+  }
+  function curTile(run) { return run && run.dungeon && run.dungeon.tiles[run.tile] ? run.dungeon.tiles[run.tile] : null; }
+  function canMoveTile(run, x, y) {
+    if (!run || !run.dungeon) return false;
+    const d = run.dungeon, t = tileAt(d, x, y);
+    if (!t || t.t === 'wall') return false;
+    return Math.abs(d.pos.x - x) + Math.abs(d.pos.y - y) === 1;
+  }
+
+  /* 위협도(횃불 게이지) — 이동 1칸 +1, threatStep 마다 적 스케일 상승 */
+  function threatLv(run) {
+    if (!run || !run.dungeon) return 0;
+    return Math.min(DB.D5.threatMaxLv, Math.floor(run.dungeon.threat / DB.D5.threatStep));
+  }
+  function threatInfo(run) {
+    const D5 = DB.D5; const lv = threatLv(run); const th = run && run.dungeon ? run.dungeon.threat : 0;
+    const maxed = lv >= D5.threatMaxLv;
+    return {
+      threat: th, lv: lv, hpMul: 1 + lv * D5.threatHp, dmgMul: 1 + lv * D5.threatDmg,
+      nextIn: maxed ? 0 : (D5.threatStep - (th % D5.threatStep)), maxed: maxed, step: D5.threatStep
+    };
+  }
+
+  /* 한 칸 이동 → 시야 확장 → 방 이벤트 진입 */
+  function moveDungeon(run, x, y) {
+    if (!run || run.phase !== 'map' || !run.dungeon) return { ok: false, reason: '지금은 이동할 수 없다' };
+    if (!canMoveTile(run, x, y)) return { ok: false, reason: '인접한 통로로만 이동할 수 있다' };
+    const d = run.dungeon;
+    d.pos = { x: x, y: y }; d.threat++; d.moves++;
+    revealAround(run);
+    const t = tileAt(d, x, y);
+    run.tile = t.i;
+    if (t.t === 'exit') {
+      run.phase = 'exit'; run.exit = { tile: t.i }; t.visited = true;
+      return { ok: true, kind: 'exit', tile: t };
+    }
+    if (t.t === 'start') return { ok: true, kind: 'start', tile: t };
+    if (t.t === 'shop') {
+      t.visited = true;
+      if (!run.shop) startShop(run); else run.phase = 'shop';
+      return { ok: true, kind: 'shop', tile: t };
+    }
+    if (t.visited && t.cleared) return { ok: true, kind: 'move', tile: t };
+    t.visited = true;
+    if (t.t === 'battle' || t.t === 'elite' || t.t === 'boss') {
+      startTileCombat(run, t);
+      return { ok: true, kind: t.t, tile: t };
+    }
+    if (t.t === 'altar') { startAltar(run); return { ok: true, kind: 'altar', tile: t }; }
+    if (t.t === 'event') { startEvent(run); return { ok: true, kind: 'event', tile: t }; }
+    return { ok: true, kind: 'move', tile: t };
+  }
+
+  function startTileCombat(run, tile) {
+    const zi = DB.zoneInfo(run.zone);
+    let keys = [];
+    if (tile.t === 'boss') keys = [zi.boss];
+    else if (tile.t === 'elite') keys = [zi.elite];
+    else {
+      const n = run.rng.chance(0.42) ? 2 : 1;
+      for (let i = 0; i < n; i++) keys.push(run.rng.pick(zi.pool));
+      if (n === 1 && run.zone >= 2 && run.rng.chance(0.35)) keys.push(run.rng.pick(zi.pool));
+    }
+    run.combatTier = tile.t;
+    startCombat(run, keys);
+    run.phase = 'battle';
+    return keys;
+  }
+
+  function startAltar(run) {
+    const opts = [rollOrb(run, 'normal'), rollOrb(run, 'elite')];
+    run.altar = { options: opts, chosen: -1 };
+    run.phase = 'altar';
+  }
+  function altarTake(run, idx) {
+    if (!run.altar || run.altar.chosen >= 0) return { ok: false };
+    const t = run.altar.options[idx];
+    if (!t) return { ok: false };
+    run.orbs.push({ type: t, uid: 'o' + (UID++) });
+    run.altar.chosen = idx;
+    const tile = curTile(run);
+    if (tile && !tile.cleared) { tile.cleared = true; run.dungeon.roomsCleared++; }
+    return { ok: true, type: t };
+  }
+
+  /* 이벤트·상점·제단 등 방 화면에서 던전으로 복귀 */
+  function leaveRoom(run) {
+    const tile = curTile(run);
+    if (tile && tile.t !== 'exit' && !tile.cleared) { tile.cleared = true; if (run.dungeon) run.dungeon.roomsCleared++; }
+    run.phase = 'map';
+    return { ok: true };
+  }
+
+  /* 탈출구 — 전리품 챙겨 귀환 vs 계속 탐험 */
+  function exitChoice(run, extract) {
+    if (!run || run.phase !== 'exit') return { ok: false };
+    if (extract) { extractRun(run, 'exit'); return { ok: true, extracted: true, reason: 'exit' }; }
+    const tile = curTile(run);
+    if (tile && !tile.cleared) { tile.cleared = true; run.dungeon.roomsCleared++; }
+    run.phase = 'map';
+    return { ok: true, extracted: false };
+  }
+
+  /* ═════════════ 창고 · 출격 코스트 · 정산 ═════════════ */
+  function isModified(c) {
+    const m = (c && c.m) || {};
+    return !!(m.d || m.b || m.cost || (m.ex && m.ex.length) || m.aff || (m.cor && m.cor.length));
+  }
+  function cardLoadoutCost(card, dup) {
+    const D5 = DB.D5; const d = cardDef(card); if (!d) return 0;
+    if (!isModified(card) && d.rarity === 'basic') return 0;
+    /* 출격 코스트 = 전투력 비례 + 같은 카드 중복 편성 편당 +1 (사기 카드 도배 방지) */
+    const p = Math.max(1, cardPower(card));
+    const base = Math.max(1, Math.min(D5.cardCostMax || 20, Math.ceil(p / D5.cardCostDiv)));
+    return base + (dup || 0);
+  }
+  function relicLoadoutCost(id) {
+    const r = DB.relics[id]; if (!r) return 0;
+    return DB.D5.relicCost[r.tier] || 2;
+  }
+  function loadoutCost(lo) {
+    lo = lo || {}; let c = 0; const seen = {};
+    (lo.cards || []).forEach((x) => { const k = seen[x.id] || 0; seen[x.id] = k + 1; c += cardLoadoutCost(x, k); });
+    (lo.relics || []).forEach((id) => { c += relicLoadoutCost(id); });
+    return c;
+  }
+  function bankUid(run) { return 'w' + run.rng.int(0x7fffffff).toString(36) + run.rng.int(0xffffff).toString(36); }
+
+  function extractRun(run, reason) {
+    if (!run || run.phase === 'extracted' || run.phase === 'dead') return false;
+    const d = run.dungeon;
+    if (reason === 'boss' && d) { const t = curTile(run); if (t && !t.cleared) { t.cleared = true; if (d) d.roomsCleared++; } }
+    const lo = {}; (run.loadoutCardUids || []).forEach((u) => { lo[u] = 1; });
+    const st = {}; (run.starterUids || []).forEach((u) => { st[u] = 1; });
+    const cards = [], packed = [];
+    run.deck.forEach((c) => {
+      if (!(lo[c.uid] || isModified(c))) return;   // 회수 = 들고 간 편성 카드 + 이번 판에 개조한 카드 (미개조 획득 카드는 남지 않는다)
+      const copy = { uid: bankUid(run), id: c.id, m: JSON.parse(JSON.stringify(c.m || blankMod())) };
+      cards.push(copy);
+      packed.push({ uid: copy.uid, id: copy.id, power: cardPower(copy), cost: cardLoadoutCost(copy), modified: isModified(copy), corrupt: !!((copy.m.cor || []).length) });
+    });
+    run.extract = {
+      reason: reason, zone: run.zone, cards: cards, packed: packed, relics: (run.relics || []).slice(),
+      gold: run.gold, threat: d ? d.threat : 0, moves: d ? d.moves : 0, cleared: d ? d.roomsCleared : 0,
+      unlocked: reason === 'boss' ? run.zone + 1 : 0, bonus: run.bossBonus || null
+    };
+    run.phase = 'extracted';
+    return true;
+  }
+
+  function bossExtract(run) {
+    const D5 = DB.D5; const b = D5.bossBonus || {};
+    const bonus = { gold: b.gold || 0, orbs: [] };
+    if (b.gold) run.gold += b.gold;
+    if (b.orb) { run.orbs.push({ type: b.orb, uid: 'o' + (UID++) }); bonus.orbs.push(b.orb); }
+    run.bossBonus = bonus;
+    run.zoneUnlocked = run.zone + 1;
+    extractRun(run, 'boss');
+    return run.extract;
+  }
+
+  function markDeath(run) {
+    if (!run) return;
+    const lo = {}; (run.loadoutCardUids || []).forEach((u) => { lo[u] = 1; });
+    const lostCards = run.deck.filter((c) => lo[c.uid]).map((c) => ({ id: c.id, name: DB.cards[c.id].name, power: cardPower(c) }));
+    run.lost = { cards: lostCards, relics: (run.loadoutRelics || []).slice(), threat: run.dungeon ? run.dungeon.threat : 0 };
+    run.phase = 'dead';
+  }
+
+  /* 창고에 귀환 전리품 합치기 (localStorage 매니저 · 시뮬 공용) */
+  function applyExtraction(wh, run) {
+    if (!wh) wh = { cards: [], relics: [], unlocked: 1 };
+    wh.cards = wh.cards || []; wh.relics = wh.relics || []; wh.unlocked = wh.unlocked || 1;
+    const ex = run && run.extract; if (!ex) return wh;
+    (ex.cards || []).forEach((c) => wh.cards.push(c));
+    (ex.relics || []).forEach((id) => { if (wh.relics.indexOf(id) < 0) wh.relics.push(id); });
+    if (ex.reason === 'boss' && ex.unlocked) wh.unlocked = Math.max(wh.unlocked, ex.unlocked);
+    return wh;
+  }
+
+  /* QTE — 고코스트/희귀/타락 카드 한정 판정 대상 */
+  function isQteCard(run, card) {
+    const d = cardDef(card); if (!d) return false;
+    const cost = cardCost(card);
+    const core = cost >= 2 || d.rarity === 'rare' || ((card.m && card.m.cor) || []).length > 0;
+    if (!core) return false;
+    return hasOp(card, 'dmg') || hasOp(card, 'blk') || hasOp(card, 'heal');
+  }
+
+  /* ───────────── 지도 (v4 이하 호환용 — v5는 던전 그리드) ───────────── */
   function genActMap(run, act) {
     const layout = [
       ['battle', 'battle'],
@@ -173,13 +480,27 @@
   function startCombat(run, keys) {
     run.hand = []; run.drawPile = []; run.discardPile = []; run.exhaustPile = [];
     run.block = 0; run.st = blankStatus(); run.charge = 0; run.nextEng = 0;
+    /* v5.0 — 위협도(횃불) · 구역 · 등급 스케일 */
+    const D5 = DB.D5;
+    const th = threatInfo(run);
+    let zHp = 1, zDmg = 1;
+    if (run.zone > 3) { const k = run.zone - 3; zHp = Math.pow(D5.zoneHp, k); zDmg = Math.pow(D5.zoneDmg, k); }
+    /* 구역 2·3 보정 — v4의 후반 적 풀을 단일 출격(구역 1 시작 덱 기준)으로 상대하므로 별도 완충 */
+    const zm = (D5.zoneMul && D5.zoneMul[run.zone]) || [1, 1];
+    zHp *= zm[0]; zDmg *= zm[1];
     const enemies = keys.map((k, i) => {
       const isBoss = DB.bosses[k] !== undefined;
+      const def = isBoss ? DB.bosses[k] : DB.enemies[k];
+      const tier = isBoss ? 'boss' : (def && def.tier === 'elite' ? 'elite' : 'normal');
+      const tm = tier === 'boss' ? [D5.bossHp, D5.bossDmg] : tier === 'elite' ? [D5.eliteHp, D5.eliteDmg] : [D5.eHp, D5.eDmg];
       let scale = 1, dmg = 1;
-      if (run.endless.on) {
+      if (run.endless && run.endless.on && !run.dungeon) {
         scale = Math.pow(1.22, run.endless.depth); dmg = Math.pow(1.14, run.endless.depth);
       }
-      return spawnEnemy(k, scale, dmg, isBoss);
+      const e = spawnEnemy(k, scale, dmg, isBoss);
+      e.maxHp = e.hp = Math.max(1, Math.round(e.hp * zHp * th.hpMul * tm[0]));
+      e.dmgScale *= zDmg * th.dmgMul * tm[1];
+      return e;
     });
     run.combat = { enemies: enemies, turn: 1, over: false, result: null, log: [] };
     run.pendingBossNoDmg = true;
@@ -238,13 +559,16 @@
     return d.ops.some((o) => o.op === 'dmg' && !o.all) || d.ops.some((o) => o.op === 'st' && o.who === 'foe' && !o.all);
   }
 
-  function playCard(run, handIndex, targetIndex) {
+  function playCard(run, handIndex, targetIndex, opts) {
     const ev = [];
     if (!run.combat || run.combat.over) return { ok: false, reason: '전투 중이 아니다', ev: ev };
     const card = run.hand[handIndex];
     if (!card) return { ok: false, reason: '카드가 없다', ev: ev };
     const cost = cardCost(card);
     if (cost > run.energy) return { ok: false, reason: '에너지 부족', ev: ev };
+    opts = opts || {};
+    const qteRes = (opts.qte === 'perfect' || opts.qte === 'fail') ? opts.qte : null;
+    const qteMul = qteRes === 'perfect' ? DB.D5.qte.perfect : qteRes === 'fail' ? DB.D5.qte.fail : 1;
 
     const alive = aliveEnemies(run);
     let target = null;
@@ -264,6 +588,7 @@
     run.stats.cardsPlayed++;
     run.stats.turns = run.stats.turns;
     ev.push({ t: 'play', uid: card.uid, id: card.id, cost: cost, target: target ? run.combat.enemies.indexOf(target) : -1 });
+    if (qteRes) ev.push({ t: 'qte', res: qteRes, mul: qteMul, cardId: card.id });
 
     const m = card.m || {};
     const cor = m.cor || [];
@@ -289,10 +614,12 @@
       mods.dmg = 4; relicEv(ev, 'warDrum', '첫 공격 피해 +4');
     }
 
+    run._qteMul = qteMul; run._qteRes = qteRes;
     for (let r = 0; r < repeats; r++) {
       executeOps(run, card, target, chargeMult, ev, r, mods);
       if (run.hp <= 0) break;
     }
+    run._qteMul = 1; run._qteRes = null;
 
     // 처치 시 마나
     if (cor.indexOf('killEnergy') >= 0) {
@@ -337,6 +664,7 @@
     const ops = buildOps(card);
     const m = card.m || {};
     const cor = m.cor || [];
+    const qm = run._qteMul || 1;
     let usedCharge = false;
     for (const o of ops) {
       if (o.op === 'dmg') {
@@ -351,6 +679,7 @@
             if (o.resScale) base += run.st.res * o.resScale;
             if (o.markedBonus && tgt.st.mark > 0) base *= 2;
             const info = calcDamage(run, card, base, tgt, mult, cor);
+            if (qm !== 1) info.dmg = Math.max(0, Math.round(info.dmg * qm));
             const dmg = applyEnemyDamage(run, tgt, info.dmg, o.pierce || cor.indexOf('pierce') >= 0);
             run.stats.damage += dmg;
             /* 런 하이라이트 — 카드별 누적 피해 · 최대 한 방 */
@@ -374,7 +703,8 @@
           }
         }
       } else if (o.op === 'blk') {
-        if (o.v > 0) { run.block += o.v; ev.push({ t: 'blk', side: 'me', v: o.v }); }
+        const bv = qm !== 1 ? Math.round(o.v * qm) : o.v;
+        if (bv > 0) { run.block += bv; ev.push({ t: 'blk', side: 'me', v: bv }); }
       } else if (o.op === 'draw') {
         drawCards(run, o.v, ev);
       } else if (o.op === 'eng') {
@@ -387,7 +717,8 @@
         if (run.hp <= 0) { run.hp = 0; }
       } else if (o.op === 'heal') {
         const before = run.hp;
-        run.hp = Math.min(run.maxHp, run.hp + o.v);
+        const hv = qm !== 1 ? Math.round(o.v * qm) : o.v;
+        run.hp = Math.min(run.maxHp, run.hp + hv);
         ev.push({ t: 'heal', side: 'me', v: run.hp - before });
       } else if (o.op === 'charge') {
         run.charge = o.v; ev.push({ t: 'log', text: '장전 — 다음 공격 피해 ' + o.v + '배' });
@@ -749,14 +1080,25 @@
   }
 
   function startReward(run, tier) {
-    let gold, orbs = [], nCards = 3, relic = null;
+    let gold, orbs = [], nCards = 3, relic = null, relic2 = null;
+    const D5 = DB.D5;
     if (tier === 'elite') { gold = run.rng.range(30, 42); orbs.push(rollOrb(run, 'elite')); if (run.rng.chance(0.5)) orbs.push(rollOrb(run, 'normal')); relic = randomRelicId(run); }
-    else if (tier === 'boss') { gold = run.rng.range(65, 85); orbs.push(rollOrb(run, 'boss')); orbs.push(rollOrb(run, 'elite')); relic = randomRelicId(run); }
-    else { gold = run.rng.range(14, 22) + run.act * 2; if (run.rng.chance(0.45)) orbs.push(rollOrb(run, 'normal')); }
+    else if (tier === 'boss') {
+      gold = run.rng.range(65, 85);
+      orbs.push(rollOrb(run, 'boss')); orbs.push(rollOrb(run, 'elite'));
+      if (D5.bossBonus && D5.bossBonus.orb) orbs.push(D5.bossBonus.orb);
+      relic = randomRelicId(run);
+      if (D5.bossBonus && D5.bossBonus.extraRelic) relic2 = randomRelicId(run, relic);
+    }
+    else {
+      gold = run.rng.range(14, 22) + run.zone * 2;
+      /* 초반 오브 보정 — 첫 전투는 오브 확정 */
+      if ((D5.firstBattleOrb && run.stats.fights === 1) || run.rng.chance(0.45)) orbs.push(rollOrb(run, 'normal'));
+    }
     if (hasRelic(run, 'greedRing')) gold = Math.round(gold * 1.3);
     run.reward = {
-      tier: tier, gold: gold, orbs: orbs, cards: rollCardReward(run, nCards), relic: relic,
-      goldTaken: false, orbTaken: orbs.map(() => false), cardTaken: false, relicTaken: false, done: false
+      tier: tier, gold: gold, orbs: orbs, cards: rollCardReward(run, nCards), relic: relic, relic2: relic2,
+      goldTaken: false, orbTaken: orbs.map(() => false), cardTaken: false, relicTaken: false, relic2Taken: false, done: false
     };
     run.gold += gold; run.reward.goldTaken = true;
     run.phase = 'reward';
@@ -766,6 +1108,13 @@
     if (!run.reward || !run.reward.relic || run.reward.relicTaken) return null;
     const def = grantRelic(run, run.reward.relic);
     run.reward.relicTaken = true;
+    return def;
+  }
+
+  function takeRewardRelic2(run) {
+    if (!run.reward || !run.reward.relic2 || run.reward.relic2Taken) return null;
+    const def = grantRelic(run, run.reward.relic2);
+    run.reward.relic2Taken = true;
     return def;
   }
 
@@ -1081,13 +1430,20 @@
       if (run.hp > before) ev.push({ t: 'heal', side: 'me', v: run.hp - before, relic: true });
       relicEv(ev, 'regenIdol', '전투 승리 — 체력 +' + (run.hp - before));
     }
+    /* 방 클리어 표시 */
+    const tile = curTile(run);
+    if (tile && !tile.cleared) { tile.cleared = true; if (run.dungeon) run.dungeon.roomsCleared++; }
+    const zone = run.zone || (run.map ? run.map.act : 1);
     if (wasBoss) {
       run.stats.bosses++;
-      if (run.map.act === 1) run.earned.push('boss1');
-      if (run.map.act === 2) run.earned.push('boss2');
-      if (run.map.act === 3) { run.earned.push('boss3'); if (run.titles.indexOf('심연의 주인') < 0) run.titles.push('심연의 주인'); }
+      if (zone === 1) run.earned.push('boss1');
+      if (zone === 2) run.earned.push('boss2');
+      if (zone === 3) { run.earned.push('boss3'); if (run.titles.indexOf('심연의 주인') < 0) run.titles.push('심연의 주인'); }
+      if (zone >= 3) { run.earned.push('firstClear'); }
+      if (zone >= 8) { run.earned.push('abyss5'); }
+      if (zone >= 13) run.earned.push('abyss10');
       if (noDmg) run.earned.push('noDamageBoss');
-      ev.push({ t: 'bossSlain', act: run.map.act });
+      ev.push({ t: 'bossSlain', act: zone });
     }
     run.topCards = topCards(run, 3);
     startReward(run, tier);
@@ -1102,17 +1458,20 @@
     return arr.slice(0, n);
   }
 
-  /* 보상 화면 종료 → 다음 단계 */
+  /* 보상 화면 종료 → 다음 단계 (v5: 보상 후 던전 복귀, 보스는 구역 클리어·귀환) */
   function closeReward(run) {
     const after = run.afterCombat || {};
+    if (after.wasBoss && run.dungeon) {
+      bossExtract(run);
+      return { next: 'extracted', boss: true };
+    }
     if (after.wasBoss) {
-      if (run.map.act >= 3) { run.phase = 'endless_choice'; return { choice: true };
-      }
+      if (run.zone >= 3) { run.phase = 'endless_choice'; return { choice: true }; }
       genActMap(run, run.map.act + 1);
       run.phase = 'map';
       return { next: 'map' };
     }
-    advanceRow(run);
+    run.phase = 'map';
     return { next: 'map' };
   }
 
@@ -1159,15 +1518,19 @@
   }
 
   root.Engine = {
-    RNG, createRun, genActMap, startCombat, playCard, endTurn, drawCards,
+    RNG, createRun, genActMap, genDungeon, startCombat, playCard, endTurn, drawCards,
     cardCost, cardPower, cardSignature, describe: DB.describe,
     playable, needsTarget, aliveEnemies, intentOf, previewIntents, previewDamage,
-    startReward, takeRewardCard, takeRewardOrb, takeRewardRelic, skipReward, closeReward,
+    startReward, takeRewardCard, takeRewardOrb, takeRewardRelic, takeRewardRelic2, skipReward, closeReward,
     craft, evolutionOptions, makeCard, cloneCard, findCard,
     startRest, restHeal, restForge, startShop, shopBuyCard, shopBuyOrb, shopBuyRelic, removeCard,
     startEvent, eventChoice, chooseNode, advanceRow, finishCombat, topCards,
     nextAct, endlessStep, winRun, currentNode,
     hasRelic, grantRelic, randomRelicId,
-    buildOps, blankStatus, isAttack
+    buildOps, blankStatus, isAttack,
+    /* v5.0 */
+    moveDungeon, canMoveTile, tileAt, curTile, threatLv, threatInfo, revealAround, gridNeighbors,
+    startAltar, altarTake, leaveRoom, exitChoice, extractRun, bossExtract, markDeath,
+    isModified, cardLoadoutCost, relicLoadoutCost, loadoutCost, applyExtraction, isQteCard
   };
 })(typeof window !== 'undefined' ? window : globalThis);

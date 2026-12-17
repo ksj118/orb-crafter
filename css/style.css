@@ -80,6 +80,8 @@ body[data-screen="reward"] #scr-reward,
 body[data-screen="rest"] #scr-rest,
 body[data-screen="shop"] #scr-shop,
 body[data-screen="event"] #scr-event,
+body[data-screen="altar"] #scr-altar,
+body[data-screen="exit"] #scr-exit,
 body[data-screen="endless"] #scr-endless,
 body[data-screen="result"] #scr-result { display: flex; }
 

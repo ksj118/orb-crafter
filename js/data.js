@@ -8,7 +8,7 @@
     blood: {
       id: 'blood', name: '혈검 태세', job: '마검사', sig: 'sword',
       color: '#ff3b5c', glow: '#ff6b81',
-      hp: 84, energy: 3,
+      hp: 92, energy: 3,
       tagline: '피를 대가로 검을 벼린다',
       desc: '출혈은 방어를 무시하고, 출혈 피해의 60%를 체력으로 되돌려받는다. 출혈 중첩 1당 공격 피해 +1. 체력 50% 이하일 때 피해 +35%.',
       passive: '혈계약',
@@ -18,7 +18,7 @@
     star: {
       id: 'star', name: '성좌 태세', job: '술사', sig: 'star',
       color: '#8b7bff', glow: '#b3a8ff',
-      hp: 80, energy: 3,
+      hp: 72, energy: 3,
       tagline: '별의 공명으로 주문을 두 번 발동한다',
       desc: '매 턴 시작 시 공명 +1 (최대 3). 공명 1을 소모해 낸 카드는 효과가 1회 더 발동된다.',
       passive: '성운',
@@ -28,7 +28,7 @@
     iron: {
       id: 'iron', name: '기갑 태세', job: '저격수', sig: 'crosshair',
       color: '#ffb638', glow: '#ffd479',
-      hp: 80, energy: 3,
+      hp: 82, energy: 3,
       tagline: '표식을 새기고 심장을 꿰뚫는다',
       desc: '표식 부여 시 +1. 표식 1당 받는 공격 피해 +20%, 치명타 확률 +28% (치명타 피해 2배).',
       passive: '조준',
@@ -520,6 +520,16 @@
   function heroSprite(stanceId) { return ART_BASE + (HERO_ART[stanceId] || 'hero_blood') + '_full.webp'; }
   function heroFace(stanceId) { return ART_BASE + (HERO_ART[stanceId] || 'hero_blood') + '_face.webp'; }
   function bossArt(bossId) { return BOSS_ART[bossId] ? ART_BASE + BOSS_ART[bossId] + '.webp' : null; }
+  /* v5.0 다중 포즈 — 대기(_full) · 공격(_attack) · 피격(_hit) */
+  function heroPose(stanceId, pose) {
+    const base = ART_BASE + (HERO_ART[stanceId] || 'hero_blood');
+    return base + (pose && pose !== 'idle' ? '_' + pose : '_full') + '.webp';
+  }
+  function bossPose(bossId, pose) {
+    if (!BOSS_ART[bossId]) return null;
+    const base = ART_BASE + BOSS_ART[bossId];
+    return base + (pose && pose !== 'idle' ? '_' + pose : '_full') + '.webp';
+  }
   /* 적/보스 전신 스프라이트 (알파 WebP) */
   function enemySprite(e) {
     const p = artForEnemy(e);
@@ -568,9 +578,87 @@
     playerHp: 1.0
   };
 
+  /* ═════════════════════════ v5.0 — 5×5 던전 탈출 · 창고 · 하드코어 ═════════════════════════
+   * 모든 노브는 런타임에 읽으므로 시뮬레이션 튜닝에서 그대로 조정할 수 있다. */
+  const D5 = {
+    size: 5,
+    wallsMin: 5, wallsMax: 7,          // 암벽 5~7 → 통로 방 18~20
+    roomsMin: 18, roomsMax: 20,
+    // 구역별 방 구성 (출발 1 · 보스 1 · 탈출구 1 은 고정)
+    plan: {
+      z1: { altar: 2, event: 2, shop: 1, elite: 2 },
+      z2: { altar: 2, event: 1, shop: 1, elite: 3 },
+      z3: { altar: 2, event: 1, shop: 1, elite: 3 },
+      ze: { altar: 2, event: 1, shop: 1, elite: 3 }
+    },
+    /* 위협도(횃불) — 한 칸 이동마다 +1, threatStep 마다 적 체력/공격 상승 */
+    threatStep: 2,
+    threatHp: 0.08,
+    threatDmg: 0.08,
+    threatMaxLv: 12,
+    /* 출격 코스트 상한 (Loadout Cap) — 같은 카드 중복 편성 시 편당 +1 */
+    cap: 11, capPerZone: 2, capMax: 24,
+    relicCost: { common: 3, uncommon: 3, rare: 4 },
+    cardCostBase: { basic: 1, common: 1, uncommon: 2, rare: 3 },
+    cardCostDiv: 9, cardCostMax: 20,
+    /* 적 스펙 (구역 1~3 공통 · 위협/구역 배율과 곱해진다) */
+    eHp: 1.40, eDmg: 1.30,
+    eliteHp: 1.40, eliteDmg: 1.25,
+    bossHp: 1.30, bossDmg: 1.20,
+    /* 첫 전투 오브 확정 보정 */
+    firstBattleOrb: true,
+    /* 보스 격파 추가 희귀 보상 */
+    bossBonus: { gold: 40, orb: 'corrupt', extraRelic: true },
+    /* 구역 4+ (무한 심연) 배율 — 구역 3 대비 초과분마다 */
+    zoneHp: 1.22, zoneDmg: 1.14,
+    /* 구역 2·3 완충 배율 (v4 후반 적 풀을 단일 출객로 상대하므로 보정 — 구역 1엔 미적용) */
+    zoneMul: { 2: [0.66, 0.66], 3: [0.52, 0.52] },
+    /* QTE — 고코스트/희귀/타락 카드 한정. perfect +35%, fail -15% */
+    qte: { perfect: 1.35, fail: 0.85, smartChance: 0.62 },
+    /* 봇 전략 노브 (시뮬레이션 전용) */
+    bot: {
+      bossHp: 0.68,        // 보스 도전 최소 체력 비율
+      bossRooms: 5,        // 보스 도전 전 최소 클리어 방 수
+      bossMaxThreatLv: 7,
+      exitHp: 0.32,        // 이 아래면 탈출
+      exitThreatLv: 9,     // 위협이 이 이상이면 탈출
+      moveCap: 40,
+      eliteHp: 0.6
+    }
+  };
+  /* 던전 타일 메타 */
+  const TILE_META = {
+    start: { name: '출발', sig: 'flame', desc: '이번 출격의 시작점' },
+    battle: { name: '전투', sig: 'sword', desc: '일반 적과 조우한다' },
+    elite: { name: '정예', sig: 'skull', desc: '강적 — 유물 + 오브 확정' },
+    shop: { name: '상점', sig: 'bag', desc: '카드 · 오브 · 유물 (재방문 가능)' },
+    altar: { name: '제단', sig: 'orbEvo', desc: '오브의 제단 — 오브 1개를 고른다' },
+    event: { name: '이벤트', sig: 'sparkle', desc: '알 수 없는 일' },
+    exit: { name: '탈출구', sig: 'pierce', desc: '전리품을 챙겨 살아서 귀환한다' },
+    boss: { name: '보스', sig: 'crown', desc: '구역의 주인 — 격파하면 다음 구역 해금 + 추가 보상' },
+    wall: { name: '암벽', sig: 'shield', desc: '이동 불가' }
+  };
+  function zoneInfo(zone) {
+    zone = Math.max(1, zone | 0);
+    if (zone <= 3) {
+      const a = actDefs[zone - 1];
+      return { zone: zone, name: a.name, pool: a.pool.slice(), elite: a.elite, boss: a.boss, endless: false };
+    }
+    const pool = [];
+    actDefs.forEach((a) => a.pool.forEach((p) => { if (pool.indexOf(p) < 0) pool.push(p); }));
+    pool.push('abyssEcho');
+    const bosses = ['warden', 'constellation', 'abyssLord'];
+    const elites = ['eliteHunter', 'twinEnd', 'eliteJudge'];
+    const k = zone - 4;
+    return { zone: zone, name: '무한 심연 ' + (zone - 3) + '층', pool: pool, elite: elites[k % 3], boss: bosses[k % 3], endless: true };
+  }
+  function loadoutCap(zone) {
+    return Math.min(D5.capMax, D5.cap + (Math.max(1, zone | 0) - 1) * D5.capPerZone);
+  }
+
   root.DB = {
-    SIG, sigSvg, BAL, stances, cards, ampExtras, affixes, boons, curses, orbs, relics, RELIC_IDS, enemies, bosses, actDefs,
-    events, achievements, STATUS, statusName, describe,
+    SIG, sigSvg, BAL, D5, TILE_META, zoneInfo, loadoutCap, stances, cards, ampExtras, affixes, boons, curses, orbs, relics, RELIC_IDS, enemies, bosses, actDefs,
+    events, achievements, STATUS, statusName, describe, heroPose, bossPose,
     CARD_ART, HERO_ART, BOSS_ART, ENEMY_ART, ARENA_ART, arenaArt, cardArt, heroArt, heroSprite, heroFace, bossArt, artForEnemy, enemySprite,
     weeklySeed, seedCode, parseSeedCode, isoWeekKey
   };

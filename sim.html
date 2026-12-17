@@ -6,59 +6,82 @@
 <script src="js/engine.js"></script>
 <script src="js/bot.js"></script>
 <script>
-/* 헤드리스 밸런스 시뮬레이션 하네스 */
-window.runBatch = function (cfg) {
-  const stance = cfg.stance, n = cfg.n, smart = cfg.smart !== false, endless = !!cfg.endless;
+/* 헤드리스 밸런스 시뮬레이션 하네스 (v5.0 — 5×5 던전 · 탈출 · 창고 출격 코스트) */
+window.runBatchV5 = function (cfg) {
+  const stance = cfg.stance, n = cfg.n, mode = cfg.mode || 'smart', zone = cfg.zone || 1;
+  const smart = mode !== 'random';
   const out = {
-    stance: stance, smart: smart, runs: n, wins: 0,
-    act1: 0, act2: 0, act3: 0, boss1Try: 0, boss2Try: 0, boss3Try: 0,
-    deckSizeSum: 0, turnsSum: 0, killsSum: 0, hpLeftSum: 0,
-    corrupts: 0, jackpots: 0, craftedSim: 0, relicSum: 0, relicCounts: {},
-    depths: {}, depthSum: 0, depthMax: 0,
-    card: {}, corruptCards: 0, death: {}
+    stance: stance, mode: mode, zone: zone, runs: n,
+    bossClears: 0, extracts: 0, deaths: 0,
+    deathByTier: {}, threatSum: 0, lvSum: 0, movesSum: 0, clearedSum: 0, deckSum: 0, relicSum: 0,
+    hpSum: 0, turnsSum: 0, killsSum: 0, bossTry: 0,
+    card: {}, relicCounts: {}, corrupts: 0, jackpots: 0,
+    loadout: null, loadoutCost: 0, cap: DB.loadoutCap(zone)
   };
+  let lo = null;
+  if (mode === 'loadout') {
+    const farmN = cfg.farmN || 140;
+    const wh = Bot.buildStash(stance, farmN, { zone: zone, seedOffset: cfg.seedOffset || 5000000 });
+    const cap = DB.loadoutCap(zone);
+    lo = Bot.pickLoadout(wh, cap);
+    const dupCount = {};
+    out.loadout = { cards: lo.cards.map((c) => { const k = dupCount[c.id] || 0; dupCount[c.id] = k + 1; return { id: c.id, name: DB.cards[c.id].name, cost: Engine.cardLoadoutCost(c, k), power: Engine.cardPower(c) }; }),
+      relics: lo.relics.slice(), cost: Engine.loadoutCost(lo) };
+    out.loadoutCost = out.loadout.cost;
+    out.stash = { cards: (wh.cards || []).length, relics: (wh.relics || []).length };
+  }
   for (let i = 0; i < n; i++) {
     const seed = 1000003 + i * 7919 + (cfg.seedOffset || 0);
-    const r = Bot.runOne(seed, stance, { smart: smart, endless: endless });
-    if (r.win) out.wins++;
-    if (!r.win) { const k = (r.deathTier || '?') + '_act' + (r.deathAct || 0); out.death[k] = (out.death[k] || 0) + 1; }
-    out.act1++; if (r.act >= 2) out.act2++; if (r.act >= 3) out.act3++;
-    if (r.act >= 1) out.boss1Try++;
-    if (r.act >= 2) out.boss2Try++;
-    if (r.act >= 3) out.boss3Try++;
-    out.deckSizeSum += r.deck.length;
-    out.turnsSum += r.stats.cardsPlayed;
-    out.killsSum += r.kills;
-    out.hpLeftSum += r.hp;
-    out.corrupts += r.corrupts;
-    out.jackpots += r.jackpots;
-    out.craftedSim += r.crafted.length;
-    out.relicSum += r.relicCount || 0;
+    const r = Bot.runOne(seed, stance, { smart: smart, zone: zone, loadout: mode === 'loadout' ? lo : null });
+    if (r.bossClear) out.bossClears++;
+    if (r.extracted) out.extracts++;
+    if (r.dead) { out.deaths++; const k = (r.deathTier || '?'); out.deathByTier[k] = (out.deathByTier[k] || 0) + 1; }
+    if (r.reason === 'exit') out.exitExtracts = (out.exitExtracts || 0) + 1;
+    out.threatSum += r.threat; out.lvSum += r.threatLv; out.movesSum += r.moves; out.clearedSum += r.cleared;
+    out.deckSum += r.deck.length; out.relicSum += r.relicCount;
+    out.hpSum += r.hp; out.turnsSum += r.turns; out.killsSum += r.kills;
+    out.corrupts += r.corrupts; out.jackpots += r.jackpots;
     (r.relics || []).forEach((id) => { out.relicCounts[id] = (out.relicCounts[id] || 0) + 1; });
-    if (endless) {
-      out.depthSum += r.depth;
-      out.depthMax = Math.max(out.depthMax, r.depth);
-      out.depths[r.depth] = (out.depths[r.depth] || 0) + 1;
-    }
     const seen = {};
-    r.deck.forEach((c) => {
-      if (seen[c.id]) return; seen[c.id] = 1;
-      const rec = out.card[c.id] || (out.card[c.id] = { runs: 0, wins: 0 });
-      rec.runs++; if (r.win) rec.wins++;
-      if ((c.m.cor || []).length) out.corruptCards++;
-    });
+    r.deck.forEach((c) => { if (seen[c.id]) return; seen[c.id] = 1; out.card[c.id] = (out.card[c.id] || 0) + 1; });
   }
-  out.winRate = out.wins / n;
-  out.avgAct = (out.act1 + out.act2 + out.act3) / n;
-  out.avgDeck = out.deckSizeSum / n;
-  out.avgTurnCards = out.turnsSum / n;
-  out.avgRelics = out.relicSum / n;
-  out.avgDepth = out.depthSum / n;
+  out.bossRate = out.bossClears / n;
+  out.extractRate = out.extracts / n;
+  out.deathRate = out.deaths / n;
+  out.avgThreat = out.threatSum / n; out.avgLv = out.lvSum / n; out.avgMoves = out.movesSum / n;
+  out.avgCleared = out.clearedSum / n; out.avgDeck = out.deckSum / n; out.avgRelics = out.relicSum / n;
+  out.avgHp = out.hpSum / n; out.avgTurns = out.turnsSum / n; out.avgKills = out.killsSum / n;
   return out;
 };
 
-window.runSingle = function (seed, stance, smart) {
-  return Bot.runOne(seed, stance, { smart: smart });
+/* 구역별 던전 생성 건전성 검증 — BFS 도달성 · 방 수 18~20 · 암벽 5~7 · 제단 인접 */
+window.dungeonAudit = function (n) {
+  const out = { n: n, ok: 0, badRooms: 0, badWalls: 0, badReach: 0, badAltar: 0, types: {}, minRooms: 99, maxRooms: 0, minWalls: 99, maxWalls: 0 };
+  for (let i = 0; i < n; i++) {
+    const seed = 424242 + i * 131;
+    const run = Engine.createRun(seed, 'blood', { zone: 1 });
+    const d = run.dungeon;
+    let walls = 0, rooms = 0; const types = {};
+    d.tiles.forEach((t) => { if (t.t === 'wall') walls++; else rooms++; });
+    out.minRooms = Math.min(out.minRooms, rooms); out.maxRooms = Math.max(out.maxRooms, rooms);
+    out.minWalls = Math.min(out.minWalls, walls); out.maxWalls = Math.max(out.maxWalls, walls);
+    if (rooms < 18 || rooms > 20) out.badRooms++;
+    if (walls < 5 || walls > 7) out.badWalls++;
+    /* BFS */
+    const seen = {}; seen[d.start] = 1; const q = [d.start]; let cnt = 1;
+    while (q.length) { const c = q.shift(); Engine.gridNeighbors(c, d.size).forEach((j) => { if (d.tiles[j].t !== 'wall' && !seen[j]) { seen[j] = 1; cnt++; q.push(j); } }); }
+    if (cnt !== rooms) out.badReach++;
+    const sNb = Engine.gridNeighbors(d.start, d.size);
+    if (!sNb.some((j) => d.tiles[j].t === 'altar')) out.badAltar++;
+    d.tiles.forEach((t) => { if (t.t !== 'wall') { types[t.t] = (types[t.t] || 0) + 1; } });
+    if (!out.badRooms && !out.badReach) out.ok++;
+  }
+  out.types = null;
+  return out;
+};
+
+window.runSingle = function (seed, stance, smart, zone) {
+  return Bot.runOne(seed, stance, { smart: smart, zone: zone || 1 });
 };
 </script>
 </body>

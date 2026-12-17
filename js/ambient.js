@@ -212,6 +212,8 @@
 
   function start() {
     if (!ctx) return;
+    /* v5.0 성능 모드(저사양): 배경 앰비언트 입자 비활성화 */
+    if (root.OG_PERF_LOW) { stop(); return; }
     /* 전투 화면이 처음 열릴 때는 부모 박스가 0이었을 수 있으니 크기를 다시 잡는다 */
     const box = cv && cv.parentElement ? cv.parentElement.getBoundingClientRect() : null;
     if (box && (Math.abs(box.width - W) > 2 || Math.abs(box.height - H) > 2)) resize();
