@@ -246,16 +246,16 @@
   will-change: transform;
 }
 .battle-field::before {
-  content: ''; position: absolute; inset: 5px; z-index: 0; pointer-events: none; clip-path: inherit;
+  content: ''; position: absolute; inset: 7px; z-index: 0; pointer-events: none; clip-path: inherit;
   background: #05030a; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .9);
 }
-.arena-bg { inset: 5px; clip-path: inherit; }
-.arena-bg-tint, .arena-shade, .arena-floor, .arena-glow { inset: 5px; }
+.arena-bg { inset: 7px; clip-path: inherit; }
+.arena-bg-tint, .arena-shade, .arena-floor, .arena-glow { inset: 7px; }
 .arena-shade { box-shadow: inset 0 0 140px 40px rgba(0, 0, 0, .88); }
-.arena-ambient { inset: 5px; }
+.arena-ambient { inset: 7px; }
 
 /* 안개 — 배경과 캐릭터 사이, 그리고 캐릭터 앞 */
-.arena-fog { position: absolute; inset: 5px; z-index: 2; pointer-events: none; overflow: hidden; clip-path: inherit; }
+.arena-fog { position: absolute; inset: 7px; z-index: 2; pointer-events: none; overflow: hidden; clip-path: inherit; }
 .arena-fog::before, .arena-fog::after {
   content: ''; position: absolute; left: -25%; width: 150%; height: 62%; bottom: -12%;
   background:
@@ -271,13 +271,13 @@
   50% { transform: translate3d(3%, -1%, 0) scaleY(1.08); }
   100% { transform: translate3d(-1%, 3%, 0) scaleY(.98); }
 }
-.fog-front { z-index: 5; top: auto; height: 34%; bottom: 5px; opacity: .5; }
+.fog-front { z-index: 5; top: auto; height: 34%; bottom: 7px; opacity: .5; }
 .fog-front::before { background: radial-gradient(40% 60% at 30% 80%, rgba(200, 190, 230, .1), transparent 72%), radial-gradient(50% 60% at 70% 84%, rgba(150, 120, 200, .08), transparent 74%); }
 .battle-field.tier-boss .arena-fog::before { background: radial-gradient(40% 60% at 30% 64%, rgba(255, 90, 110, .16), transparent 70%), radial-gradient(46% 62% at 66% 76%, rgba(255, 60, 90, .12), transparent 72%); }
 .battle-field.tier-boss .fog-front::before { background: radial-gradient(44% 60% at 40% 82%, rgba(255, 70, 90, .14), transparent 72%), radial-gradient(40% 52% at 76% 86%, rgba(200, 40, 70, .1), transparent 74%); }
 
 /* 전경 실루엣 — 같은 아레나 아트를 확대·암전해 3단 깊이를 만든다 */
-.arena-fg { position: absolute; inset: 5px; z-index: 4; pointer-events: none; overflow: hidden; clip-path: inherit; }
+.arena-fg { position: absolute; inset: 7px; z-index: 4; pointer-events: none; overflow: hidden; clip-path: inherit; }
 .fg-pillar {
   position: absolute; top: -2%; bottom: -2%; width: 17%; opacity: .96;
   background-image: var(--arena, none); background-repeat: no-repeat; background-size: 240% auto;
@@ -899,7 +899,7 @@
   .hp-bar .hp-fill, .hp-bar .hp-ghost { left: 2.5px; top: 2.5px; bottom: 2.5px; }
   #scr-battle { padding: 62px 4px 4px; }
   .battle-field { --cut: 14px; padding: 26px 4px 50px; margin-bottom: 62px; }
-  .battle-field::before, .arena-bg, .arena-fog, .arena-fg { inset: 3px; }
+  .battle-field::before, .arena-bg, .arena-fog, .arena-fg { inset: 5px; }
   .fg-pillar { width: 22%; opacity: .72; filter: brightness(.22) saturate(.5) blur(2.6px); }
   .fg-chain { display: none; }
   .energy-core { width: 60px; height: 60px; }
